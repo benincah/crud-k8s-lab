@@ -11,13 +11,23 @@ Guia de instalação e execução para **🫟 Windows 11 com WSL Ubuntu + ☸️
 Nenhum serviço precisa estar instalado nativamente no Windows. Tudo roda em container via WSL.
 
 ```bash
+#0. WSL
+wsl --install -d Ubuntu --name crud_k8s_lab
+user dataprev
+pass dataprev
+
 # 1. Docker
 sudo apt update && sudo apt install docker.io -y
 sudo usermod -aG docker $USER
+sudo apt install util-linux-extra
 newgrp docker
 
 # 2. K3s (Kubernetes leve - já inclui containerd e kubectl)
-curl -sfL https://get.k3s.io | sh -
+echo "insecure" >> ~/.curlrc
+curl -Lk https://get.k3s.io | sh -
+k3s --version
+sudo kubectl get nodes
+sudo systemctl status k3s
 mkdir -p ~/.kube
 sudo cp /etc/rancher/k3s/k3s.yaml ~/.kube/config
 sudo chown $USER:$USER ~/.kube/config
@@ -31,6 +41,7 @@ curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
 sudo apt install openjdk-17-jdk maven -y
 
 # 5. Registry local (para o K3s puxar suas imagens)
+## sobe um registry de imagens Docker local para ter o crud
 docker run -d -p 5000:5000 --restart=always --name registry registry:2
 ```
 
