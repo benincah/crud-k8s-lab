@@ -1,0 +1,126 @@
+# =============================================================
+# NetworkPolicy — Regras de tráfego entre apps no namespace crud-lab
+#
+# Topologia permitida:
+#   APP-A → APP-B  ✅    APP-A → APP-C  ❌
+#   APP-B → APP-A  ✅    APP-B → APP-C  ✅
+#   APP-C → APP-B  ✅    APP-C → APP-A  ❌
+#
+# Lógica: NetworkPolicy define INGRESS (quem pode chegar até mim).
+# Cada policy fica no pod DESTINO declarando quais pods podem falar com ele.
+# =============================================================
+
+# -------------------------------------------------------------
+# APP-A: aceita tráfego apenas de APP-B
+# -------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-app-a
+  namespace: crud-lab
+spec:
+  podSelector:
+    matchLabels:
+      app: app-a
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: app-b
+---
+# -------------------------------------------------------------
+# APP-B: aceita tráfego de APP-A e APP-C
+# -------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-app-b
+  namespace: crud-lab
+spec:
+  podSelector:
+    matchLabels:
+      app: app-b
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: app-a
+        - podSelector:
+            matchLabels:
+              app: app-c
+---
+# -------------------------------------------------------------
+# APP-C: aceita tráfego apenas de APP-B
+# -------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-app-c
+  namespace: crud-lab
+spec:
+  podSelector:
+    matchLabels:
+      app: app-c
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: app-b
+---
+# -------------------------------------------------------------
+# PostgreSQL: aceita tráfego apenas dos 3 apps
+# -------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-postgres
+  namespace: crud-lab
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: app-a
+        - podSelector:
+            matchLabels:
+              app: app-b
+        - podSelector:
+            matchLabels:
+              app: app-c
+---
+# -------------------------------------------------------------
+# MinIO: aceita tráfego apenas dos 3 apps
+# -------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-minio
+  namespace: crud-lab
+spec:
+  podSelector:
+    matchLabels:
+      app: minio
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: app-a
+        - podSelector:
+            matchLabels:
+              app: app-b
+        - podSelector:
+            matchLabels:
+              app: app-c

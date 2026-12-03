@@ -292,7 +292,80 @@ echo "cG9zdGdyZXM=" | base64 -d    # Resultado: postgres
 
 ---
 
-## 7. ConfigMap (bônus)
+## 7. NetworkPolicy
+
+**O que é:** Define regras de tráfego de rede entre pods. Por padrão, todos os pods de um namespace se comunicam livremente. Com NetworkPolicy você restringe quem pode falar com quem.
+
+**Analogia:** Um firewall interno do cluster. Você define "apenas o APP-B pode chamar o APP-A".
+
+> **Pré-requisito:** O CNI (plugin de rede) do cluster precisa suportar NetworkPolicy. K3s usa Flannel por padrão, que **não suporta**. Use Calico ou troque para `--flannel-backend=none` + Calico. Docker Desktop suporta nativamente.
+
+### Topologia deste lab
+
+```
+APP-A → APP-B  ✅    APP-A → APP-C  ❌
+APP-B → APP-A  ✅    APP-B → APP-C  ✅
+APP-C → APP-B  ✅    APP-C → APP-A  ❌
+```
+
+### Como funciona a lógica
+
+NetworkPolicy define **Ingress** (quem pode chegar até mim). A policy fica no pod **destino**:
+
+```
+netpol-app-a  → pod app-a aceita tráfego só de app-b
+netpol-app-b  → pod app-b aceita tráfego de app-a e app-c
+netpol-app-c  → pod app-c aceita tráfego só de app-b
+```
+
+### Exemplo: APP-B aceita de APP-A e APP-C
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-app-b
+  namespace: crud-lab
+spec:
+  podSelector:
+    matchLabels:
+      app: app-b          # Esta policy se aplica aos pods com label app=app-b
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: app-a  # Permite tráfego vindo de app-a
+        - podSelector:
+            matchLabels:
+              app: app-c  # Permite tráfego vindo de app-c
+```
+
+> Cada item em `from` é um OR. Dentro de um mesmo item, múltiplos campos são AND.
+
+### Como testar
+
+```bash
+# Entrar no pod app-a
+kubectl exec -it deploy/app-a -n crud-lab -- /bin/sh
+
+# Deve funcionar (app-a → app-b ✅)
+curl http://app-b/api/produtos
+
+# Deve ser bloqueado (app-a → app-c ❌) — o curl vai travar/recusar
+curl --max-time 5 http://app-c/api/produtos
+```
+
+**Comandos úteis:**
+```bash
+kubectl get networkpolicies -n crud-lab
+kubectl describe networkpolicy netpol-app-b -n crud-lab
+```
+
+---
+
+## 8. ConfigMap (bônus)
 
 **O que é:** Igual ao Secret, mas para dados NÃO sensíveis (configurações, URLs, flags).
 
@@ -309,7 +382,7 @@ data:
 
 ---
 
-## 8. Fluxo completo visual
+## 9. Fluxo completo visual
 
 ```
 [Usuário] → [Ingress] → [Service] → [Pod 1]
@@ -323,7 +396,7 @@ data:
 
 ---
 
-## 9. Labels e Selectors (conceito transversal)
+## 10. Labels e Selectors (conceito transversal)
 
 Labels são "etiquetas" nos recursos. Selectors são "filtros" que usam essas etiquetas.
 
@@ -339,7 +412,7 @@ Service (selector: app=crud-app)
 
 ---
 
-## 10. Comandos essenciais do dia a dia
+## 11. Comandos essenciais do dia a dia
 
 ```bash
 # Visão geral
@@ -371,4 +444,5 @@ kubectl scale deployment crud-app --replicas=5 -n crud-lab
 4. **Service** → entender rede interna
 5. **Secret/ConfigMap** → entender configuração
 6. **Ingress** → entender acesso externo
-7. **Helm** → entender empacotamento de tudo acima
+7. **NetworkPolicy** → entender isolamento de rede entre pods
+8. **Helm** → entender empacotamento de tudo acima

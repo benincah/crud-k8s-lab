@@ -1,0 +1,103 @@
+{{- if .Values.netpol.enabled }}
+# -------------------------------------------------------------
+# NetworkPolicy para {{ .Release.Name }}
+# Topologia:
+#   app-a → app-b  ✅    app-a → app-c  ❌
+#   app-b → app-a  ✅    app-b → app-c  ✅
+#   app-c → app-b  ✅    app-c → app-a  ❌
+# -------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-app-a
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ .Release.Name }}-app-a
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: {{ .Release.Name }}-app-b
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-app-b
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ .Release.Name }}-app-b
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: {{ .Release.Name }}-app-a
+        - podSelector:
+            matchLabels:
+              app: {{ .Release.Name }}-app-c
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-app-c
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ .Release.Name }}-app-c
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: {{ .Release.Name }}-app-b
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-postgres
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: {{ .Release.Name }}-app-a
+        - podSelector:
+            matchLabels:
+              app: {{ .Release.Name }}-app-b
+        - podSelector:
+            matchLabels:
+              app: {{ .Release.Name }}-app-c
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-minio
+spec:
+  podSelector:
+    matchLabels:
+      app: minio
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: {{ .Release.Name }}-app-a
+        - podSelector:
+            matchLabels:
+              app: {{ .Release.Name }}-app-b
+        - podSelector:
+            matchLabels:
+              app: {{ .Release.Name }}-app-c
+{{- end }}

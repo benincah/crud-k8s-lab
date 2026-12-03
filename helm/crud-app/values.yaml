@@ -1,4 +1,6 @@
-replicaCount: 2
+replicaCount: 1
+
+appName: app-a  # Identificador da instância: app-a | app-b | app-c
 
 image:
   repository: localhost:5001/crud-k8s-lab
@@ -51,3 +53,6 @@ efk:
   ingress:
     enabled: true
     host: kibana.local
+
+netpol:
+  enabled: true  # Habilita NetworkPolicies entre app-a, app-b, app-c
