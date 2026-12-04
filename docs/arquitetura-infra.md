@@ -15,11 +15,13 @@
 |  |   +-------------+-------------+                                                | |
 |  |                 |                                                              | |
 |  |                 | Roteia por hostname:                                         | |
-|  |                 |   crud-app.local -----> svc/crud-lab-app (crud-lab)          | |
-|  |                 |   pgadmin.local ------> svc/pgadmin (crud-lab)               | |
-|  |                 |   minio.local --------> svc/minio (crud-lab)                 | |
-|  |                 |   kibana.local -------> svc/kibana (crud-lab)                | |
-|  |                 |   rancher.local ------> svc/rancher (cattle-system) [HTTPS]  | |
+|  |                 |   app-a.local --------> svc/app-a (crud-lab)                | |
+|  |                 |   app-b.local --------> svc/app-b (crud-lab)                | |
+|  |                 |   app-c.local --------> svc/app-c (crud-lab)                | |
+|  |                 |   pgadmin.local ------> svc/pgadmin (crud-lab)              | |
+|  |                 |   minio.local --------> svc/minio (crud-lab)                | |
+|  |                 |   kibana.local -------> svc/kibana (crud-lab)               | |
+|  |                 |   rancher.local ------> svc/rancher (cattle-system) [HTTPS] | |
 |  |                 |                                                              | |
 |  +-------------------------------------------------------------------------------+| |
 |                                                                                     |
@@ -27,9 +29,9 @@
 |  |                     NAMESPACE: crud-lab                                        | |
 |  |                                                                                | |
 |  |   +-------------------+          +----------------------------------------+    | |
-|  |   | Secret            |          | App Java (Spring Boot) x2 replicas     |    | |
-|  |   | postgres-secret   |          |                                        |    | |
-|  |   | +---------------+ |  envFrom | svc/crud-lab-app :80 -> :8080          |    | |
+|  |   | Secret            |          | App Java (Spring Boot) x3 instancias   |    | |
+|  |   | postgres-secret   |          | (app-a, app-b, app-c)                  |    | |
+|  |   | +---------------+ |  envFrom | svc/app-a|b|c :80 -> :8080             |    | |
 |  |   | | DB/USER/PASS  |-|--------->|                                        |    | |
 |  |   | +---------------+ |          | Endpoints:                             |    | |
 |  |   +-------------------+          |   /api/produtos (CRUD)                 |    | |
@@ -42,12 +44,13 @@
 |  |   +-------------------+    |     +----------------------------------------+    | |
 |  |                            |                                                   | |
 |  |   +-------------------+    |     +----------------------------------------+    | |
-|  |   | MinIO             |<---+     | pgAdmin                                |    | |
+|  |   | SeaweedFS         |<---+     | pgAdmin                                |    | |
 |  |   | (object storage)  |          | (cliente visual do PostgreSQL)         |    | |
-|  |   |                   |          |                                        |    | |
-|  |   | svc/minio         |          | svc/pgadmin :5050 -> :80               |    | |
-|  |   |   :9000 (API)     |          | Conecta em: postgres:5432              |    | |
-|  |   |   :9001 (Console) |          +----------------------------------------+    | |
+|  |   | chrislusf/        |          |                                        |    | |
+|  |   | seaweedfs         |          | svc/pgadmin :5050 -> :80               |    | |
+|  |   | svc/minio         |          | Conecta em: postgres:5432              |    | |
+|  |   |   :9000 (API S3)  |          +----------------------------------------+    | |
+|  |   |   :9333 (master)  |                                                        | |
 |  |   +-------------------+                                                        | |
 |  |                                                                                | |
 |  |   +----------------------------------------------------------------------+     | |
@@ -112,14 +115,16 @@
 |                              SEU HOST (Mac / WSL)                                   |
 |                                                                                     |
 |   /etc/hosts:                                                                       |
-|     <IP>  crud-app.local                                                            |
+|     <IP>  app-a.local                                                               |
+|     <IP>  app-b.local                                                               |
+|     <IP>  app-c.local                                                               |
 |     <IP>  pgadmin.local                                                             |
 |     <IP>  minio.local                                                               |
 |     <IP>  kibana.local                                                              |
 |     <IP>  rancher.local                                                             |
 |                                                                                     |
 |   Browser:                             Port-forward (quando necessario):            |
-|     http://crud-app.local  --+           kubectl port-forward ... grafana 3000:80   |
+|     http://app-a.local     --+           kubectl port-forward ... grafana 3000:80   |
 |     http://pgadmin.local   --+--> :80 --> Ingress Controller                        |
 |     http://minio.local     --+           kubectl port-forward ... prometheus 9090   |
 |     http://kibana.local    --+                                                      |
@@ -138,7 +143,9 @@
 ### 1. Requisicao HTTP do usuario
 
 ```
-Browser --> crud-app.local:80 --> Ingress Controller --> svc/crud-lab-app:80 --> Pod app:8080
+Browser --> app-a.local:80 --> Ingress Controller --> svc/app-a:80 --> Pod app-a:8080
+Browser --> app-b.local:80 --> Ingress Controller --> svc/app-b:80 --> Pod app-b:8080
+Browser --> app-c.local:80 --> Ingress Controller --> svc/app-c:80 --> Pod app-c:8080
 ```
 
 ### 2. App acessando o banco de dados
@@ -148,20 +155,20 @@ Pod app --> svc/postgres:5432 --> Pod postgres
            (DNS interno: "postgres")
 ```
 
-### 3. App fazendo upload para MinIO
+### 3. App fazendo upload para SeaweedFS
 
 ```
-Pod app --> svc/minio:9000 --> Pod minio
-           (DNS interno: "minio")
+Pod app --> svc/minio:9000 --> Pod seaweedfs (service chamado "minio")
+           (DNS interno: "minio", imagem: chrislusf/seaweedfs)
 ```
 
 ### 4. Prometheus coletando metricas da app
 
 ```
 ServiceMonitor (crud-lab ns, label: release=monitoring)
-    | selector: app=crud-lab-app
+    | selector: app=app-a (ou app-b, app-c)
     v
-Service crud-lab-app (crud-lab ns, porta "http")
+Service app-a|b|c (crud-lab ns, porta "http")
     |
     v
 Pod prometheus (monitoring ns) --> GET :8080/actuator/prometheus --> Pod app (crud-lab ns)
@@ -212,14 +219,16 @@ Browser --> https://rancher.local:443 --> Ingress Controller --> Pod rancher
 
 ### Namespace: crud-lab
 
-| Service       | Porta                 | Destino           | Acesso externo                  |
-|---------------|-----------------------|-------------------|---------------------------------|
-| crud-lab-app  | 80                    | Pod app:8080      | Ingress `crud-app.local`        |
-| postgres      | 5432                  | Pod postgres:5432 | Apenas interno                  |
-| minio         | 9000 (API), 9001 (UI) | Pod minio         | Ingress `minio.local` (console) |
-| pgadmin       | 5050                  | Pod pgadmin:80    | Ingress `pgadmin.local`         |
-| elasticsearch | 9200                  | Pod elastic:9200  | Apenas interno                  |
-| kibana        | 5601                  | Pod kibana:5601   | Ingress `kibana.local`          |
+| Service       | Porta                  | Destino            | Acesso externo                   |
+|---------------|------------------------|--------------------|----------------------------------|
+| app-a         | 80                     | Pod app-a:8080     | Ingress `app-a.local`            |
+| app-b         | 80                     | Pod app-b:8080     | Ingress `app-b.local`            |
+| app-c         | 80                     | Pod app-c:8080     | Ingress `app-c.local`            |
+| postgres      | 5432                   | Pod postgres:5432  | Apenas interno                   |
+| minio         | 9000 (API S3), 9333    | Pod seaweedfs      | Ingress `minio.local` (S3 API)   |
+| pgadmin       | 5050                   | Pod pgadmin:80     | Ingress `pgadmin.local`          |
+| elasticsearch | 9200                   | Pod elastic:9200   | Apenas interno                   |
+| kibana        | 5601                   | Pod kibana:5601    | Ingress `kibana.local`           |
 
 ### Namespace: monitoring
 
@@ -265,6 +274,8 @@ Na pratica, dentro do mesmo namespace basta usar o nome do service:
 > Quando dois pods estao no **mesmo namespace**, basta o nome do Service.
 > Quando estao em **namespaces diferentes**, use: `<service>.<namespace>.svc.cluster.local`
 
+> O service de object storage se chama `minio` (DNS interno `minio:9000`) mas roda a imagem `chrislusf/seaweedfs`. O nome foi mantido para nao alterar o codigo Java.
+
 ---
 
 ## Resumo visual simplificado
@@ -272,7 +283,7 @@ Na pratica, dentro do mesmo namespace basta usar o nome do service:
 ```
                   +---------- SEU BROWSER ----------+
                   |                                  |
-                  |  crud-app.local    (HTTP)        |
+                  |  app-a/b/c.local   (HTTP)        |
                   |  pgadmin.local     (HTTP)        |
                   |  minio.local       (HTTP)        |
                   |  kibana.local      (HTTP)        |
@@ -287,8 +298,8 @@ Na pratica, dentro do mesmo namespace basta usar o nome do service:
                      |      |      |      |      |
                      v      v      v      v      v
                   +------+------+------+------+-------+
-                  |App x2|pgAdm |MinIO |Kiban |Rancher|
-                  |:8080 | :80  |:9001 |:5601 | :443  |
+                  |App x3|pgAdm |Seawd |Kiban |Rancher|
+                  |:8080 | :80  |:9000 |:5601 | :443  |
                   +--+---+--+---+------+--+---+-------+
                      |      |             |
                      |:5432 |:5432        |:9200
@@ -301,7 +312,7 @@ Na pratica, dentro do mesmo namespace basta usar o nome do service:
                      | :9000          +------+------+
                      v                | Fluentd     |
                   +------+            | (DaemonSet) |
-                  |MinIO |            +-------------+
+                  |Seawd |            +-------------+
                   +------+
 
 
@@ -329,7 +340,7 @@ Na pratica, dentro do mesmo namespace basta usar o nome do service:
 | Dado                 | Onde fica                      | Persiste apos restart? |
 |----------------------|--------------------------------|------------------------|
 | Produtos (registros) | PostgreSQL (emptyDir)          | Nao - perde ao deletar pod |
-| Arquivos (uploads)   | MinIO (emptyDir)               | Nao - perde ao deletar pod |
+| Arquivos (uploads)   | SeaweedFS (emptyDir)           | Nao - perde ao deletar pod |
 | Metricas             | Prometheus (emptyDir)          | Nao - perde ao deletar pod |
 | Logs indexados       | Elasticsearch (emptyDir)       | Nao - perde ao deletar pod |
 | Dashboards Grafana   | Grafana (config interna)       | Nao - perde ao deletar pod |

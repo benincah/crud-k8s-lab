@@ -85,7 +85,7 @@ curl http://localhost:8080/api/produtos
 | Serviço | URL | Credenciais |
 |---------|-----|-------------|
 | App (API) | http://localhost:8080/api/produtos | - |
-| MinIO Console | http://localhost:9001 | minioadmin / minioadmin |
+| SeaweedFS (S3 API) | http://localhost:9000 | minioadmin / minioadmin |
 | Grafana | http://localhost:3000 | admin / admin |
 | Prometheus | http://localhost:9090 | - |
 | pgAdmin | http://localhost:5050 | admin@admin.com / admin |
@@ -187,7 +187,7 @@ Para ver métricas da **sua aplicação Java (JVM/Micrometer)**:
 
 > ⚠️ O dashboard JVM só mostra dados se a app estiver expondo métricas. Verifique:
 > ```bash
-> curl http://crud-app.local/actuator/prometheus | head -20
+> curl http://app-a.local/actuator/prometheus | head -20
 > ```
 > Se retornar métricas (linhas com `jvm_`, `http_server_`, etc.), está funcionando.
 
@@ -195,7 +195,7 @@ Para ver métricas da **sua aplicação Java (JVM/Micrometer)**:
 
 1. Acesse http://localhost:9090 (Prometheus UI)
 2. No campo de query, digite: `up{namespace="crud-lab"}`
-3. Clique **Execute** → deve mostrar 2 targets com valor `1`
+3. Clique **Execute** → deve mostrar 3 targets com valor `1`
 4. Teste outra query: `jvm_memory_used_bytes{namespace="crud-lab"}`
 
 > ⚠️ Após o deploy, o Prometheus pode levar **1-2 minutos** para descobrir os novos targets.
@@ -209,14 +209,14 @@ O chart Helm já inclui um ServiceMonitor (`helm/crud-app/templates/servicemonit
 ```bash
 # 1. Verificar que o ServiceMonitor existe
 kubectl get servicemonitor -n crud-lab
-# Deve mostrar: crud-lab-app
+# Deve mostrar: app-a (ou app-b, app-c)
 
 # 2. Verificar que tem a label correta (release: monitoring)
-kubectl get servicemonitor crud-lab-app -n crud-lab -o jsonpath='{.metadata.labels}'
+kubectl get servicemonitor app-a -n crud-lab -o jsonpath='{.metadata.labels}'
 # Deve conter: "release":"monitoring"
 
 # 3. Verificar que a app expõe métricas
-curl http://crud-app.local/actuator/prometheus | head -10
+curl http://app-a.local/actuator/prometheus | head -10
 # Deve retornar linhas com jvm_, http_server_, etc.
 
 # 4. Verificar targets no Prometheus (via API)
@@ -236,14 +236,14 @@ kubectl apply -f - <<EOF
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: crud-app
+  name: app-a
   namespace: crud-lab
   labels:
     release: monitoring
 spec:
   selector:
     matchLabels:
-      app: crud-app
+      app: app-a
   endpoints:
     - port: http
       path: /actuator/prometheus
@@ -269,19 +269,26 @@ EOF
 kubectl apply -f k8s/01-postgres.yaml
 kubectl apply -f k8s/03-minio.yaml
 kubectl apply -f k8s/02-app.yaml
+kubectl apply -f k8s/04-netpol.yaml
 
 kubectl get all -n crud-lab
-kubectl logs -n crud-lab -l app=crud-app -f
+kubectl logs -n crud-lab -l app=app-a -f
 
 # Configurar /etc/hosts para Ingress
-sudo sh -c 'echo "127.0.0.1 crud-app.local" >> /etc/hosts'
+sudo sh -c 'echo "127.0.0.1 app-a.local" >> /etc/hosts'
+sudo sh -c 'echo "127.0.0.1 app-b.local" >> /etc/hosts'
+sudo sh -c 'echo "127.0.0.1 app-c.local" >> /etc/hosts'
 
-# Testar via Ingress
-curl http://crud-app.local/api/produtos
+# Testar
+curl http://app-a.local/api/produtos
+curl http://app-b.local/api/produtos
+curl http://app-c.local/api/produtos
 
-# OU via port-forward
-kubectl port-forward -n crud-lab svc/crud-app 8080:80 &
-curl http://localhost:8080/api/produtos
+# Testar NetworkPolicy
+kubectl exec -it deploy/app-a -n crud-lab -- /bin/sh
+# Dentro do pod:
+# curl --max-time 5 http://app-b/api/produtos   # ✅ deve funcionar
+# curl --max-time 5 http://app-c/api/produtos   # ❌ deve ser bloqueado
 ```
 
 ---
@@ -302,10 +309,11 @@ kubectl delete -f k8s/01-postgres.yaml
 > 📖 **Para entender como acessar os serviços:** [`docs/roteiro-acesso-servicos.md`](docs/roteiro-acesso-servicos.md) — 🚦 Port-forward vs Ingress
 
 O chart Helm inclui **toda a infraestrutura** da aplicação:
-- App Java (Spring Boot)
+- App Java (Spring Boot) — 3 instâncias (app-a, app-b, app-c)
 - PostgreSQL (banco de dados)
-- MinIO (object storage)
+- SeaweedFS (object storage S3)
 - pgAdmin (cliente visual para o banco)
+- NetworkPolicies
 
 Cada componente tem um template próprio em `helm/crud-app/templates/` e pode ser habilitado/desabilitado via `values.yaml`.
 
@@ -322,7 +330,9 @@ Para acessar os serviços via Ingress (sem port-forward), adicione ao `/etc/host
 
 ```bash
 sudo sh -c 'cat >> /etc/hosts << EOF
-127.0.0.1 crud-app.local
+127.0.0.1 app-a.local
+127.0.0.1 app-b.local
+127.0.0.1 app-c.local
 127.0.0.1 pgadmin.local
 127.0.0.1 minio.local
 EOF'
@@ -334,9 +344,11 @@ Acesso permanente — funciona enquanto os pods estiverem rodando, sem precisar 
 
 | Serviço | URL | Credenciais |
 |---------|-----|-------------|
-| App (API) | http://crud-app.local/api/produtos | - |
+| App-A (API) | http://app-a.local/api/produtos | - |
+| App-B (API) | http://app-b.local/api/produtos | - |
+| App-C (API) | http://app-c.local/api/produtos | - |
 | pgAdmin | http://pgadmin.local | admin@admin.com / admin |
-| MinIO Console | http://minio.local | minioadmin / minioadmin |
+| SeaweedFS (S3) | http://minio.local | minioadmin / minioadmin |
 
 ### Acessar serviços via port-forward (alternativa)
 
@@ -346,8 +358,8 @@ Se o Ingress não estiver configurado, use port-forward (túnel temporário):
 # pgAdmin → http://localhost:5050
 kubectl port-forward -n crud-lab svc/pgadmin 5050:5050 &
 
-# MinIO Console → http://localhost:9001
-kubectl port-forward -n crud-lab svc/minio 9001:9001 &
+# SeaweedFS S3 API → http://localhost:9000
+kubectl port-forward -n crud-lab svc/minio 9000:9000 &
 
 # Grafana (namespace monitoring) → http://localhost:3000
 kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80 &
@@ -389,51 +401,40 @@ helm uninstall crud-lab -n crud-lab
 
 ---
 
-## Etapa 8: 🪣 MinIO - Upload de arquivos
+## Etapa 8: 🪣 SeaweedFS - Upload de arquivos
 
-> 📖 **Leia:** [`docs/roteiro-minio.md`](docs/roteiro-minio.md) — 🪣 Object storage, buckets, upload
+> 📖 **Leia:** [`docs/roteiro-seaweedfs.md`](docs/roteiro-seaweedfs.md) — 🪣 Object storage, buckets, upload
 
 ### Criar o bucket (necessário apenas na primeira vez)
 
-O MinIO começa vazio — o bucket `produtos` precisa ser criado antes do primeiro upload:
-
 ```bash
-kubectl run minio-mc -n crud-lab --image=minio/mc --restart=Never --command -- \
-  sh -c "mc alias set myminio http://minio:9000 minioadmin minioadmin && mc mb myminio/produtos"
+kubectl run s3-init -n crud-lab --image=amazon/aws-cli --restart=Never -- \
+  sh -c "aws --endpoint-url http://minio:9000 s3 mb s3://produtos"
 
-# Aguardar e verificar
 sleep 10
-kubectl logs -n crud-lab minio-mc
-
-# Limpar o pod temporário
-kubectl delete pod minio-mc -n crud-lab
+kubectl logs -n crud-lab s3-init
+kubectl delete pod s3-init -n crud-lab
 ```
 
 ### Testar upload
 
 ```bash
-# Criar um produto
-curl -X POST http://crud-app.local/api/produtos \
+curl -X POST http://app-a.local/api/produtos \
   -H "Content-Type: application/json" \
   -d '{"nome":"Manual","descricao":"PDF do produto","preco":0}'
 
-# Criar um arquivo de teste
 echo "conteudo de teste" > meu-arquivo.pdf
 
-# Upload do arquivo para o produto (id=1)
-curl -X POST http://crud-app.local/api/produtos/1/upload \
+curl -X POST http://app-a.local/api/produtos/1/upload \
   -F "file=@meu-arquivo.pdf"
-# Resposta esperada: {"id":1,...,"arquivoUrl":"produtos/1/meu-arquivo.pdf"}
 ```
 
-### Verificar no MinIO Console
+### Verificar via AWS CLI
 
-1. Acesse http://minio.local (minioadmin / minioadmin)
-2. No menu lateral, clique em **Object Browser**
-3. Clique no bucket **produtos**
-4. Navegue em `1/` → verá o `meu-arquivo.pdf`
-
-> 💡 O arquivo é armazenado no caminho `produtos/<id-do-produto>/<nome-arquivo>`. Cada produto tem sua "pasta" dentro do bucket.
+```bash
+kubectl exec -n crud-lab deploy/app-a -- \
+  sh -c "aws --endpoint-url http://minio:9000 s3 ls s3://produtos/1/"
+```
 
 ---
 
@@ -481,11 +482,11 @@ brew install --cask lens
 
 **Ver logs de um pod:**
 1. Workloads > Pods > selecione o namespace `crud-lab`
-2. Clique no pod (ex: `crud-lab-app-xxx`)
+2. Clique no pod (ex: `app-a-xxx`)
 3. Clique no ícone de **logs** (canto superior direito do painel)
 
 **Escalar um deployment:**
-1. Workloads > Deployments > `crud-lab-app`
+1. Workloads > Deployments > `app-a`
 2. Clique no deployment
 3. No painel, altere o número de réplicas
 

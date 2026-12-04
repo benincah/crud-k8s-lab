@@ -163,13 +163,13 @@ kubectl wait --namespace ingress-nginx \
 
 Adicione ao `/etc/hosts`:
 ```bash
-sudo sh -c 'echo "127.0.0.1 crud-app.local" >> /etc/hosts'
+sudo sh -c 'echo "127.0.0.1 app-a.local" >> /etc/hosts'
 ```
 
 ### Port-forward (alternativa ao Ingress)
 
 ```bash
-kubectl port-forward -n crud-lab svc/crud-app 8080:80
+kubectl port-forward -n crud-lab svc/app-a 8080:80
 curl http://localhost:8080/api/produtos
 ```
 

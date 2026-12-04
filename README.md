@@ -10,7 +10,7 @@ Projeto de aprendizado prático: deploy de uma aplicação ☕ Java em ☸️ Ku
 |--------|-------------|
 | Aplicação | ☕ Java 17, 🍃 Spring Boot, 🏗️ Maven |
 | Banco de dados | 🐘 PostgreSQL 16, 🖥️ pgAdmin |
-| Object Storage | 🪣 MinIO |
+| Object Storage | 🪣 SeaweedFS (compatível S3) |
 | Containerização | 🐳 Docker, 🐳 Docker Compose, 🐳 Dockerfile multi-stage |
 | Orquestração | ☸️ Kubernetes (K3s / Docker Desktop) |
 | Deploy | ⎈ Helm Charts, 📄 YAMLs puros |
@@ -33,7 +33,7 @@ Projeto de aprendizado prático: deploy de uma aplicação ☕ Java em ☸️ Ku
 | 5 | ☸️ Deployment, Service, Ingress, Secret, Namespace (📄 YAMLs) |
 | 6 | 🧹 Limpeza de recursos ☸️ K8s |
 | 7 | ⎈ Helm charts próprios, templates, values, upgrade, rollback |
-| 8 | 🪣 MinIO, bucket, upload via API |
+| 8 | 🪣 SeaweedFS, bucket, upload via API |
 | 9 | 🔭 LENS como ferramenta visual para ☸️ K8s |
 | 10 | 🔍 EFK, logs centralizados, DaemonSet, 🔍 Elasticsearch, 📈 Kibana |
 | 11 | 🐄 Rancher, 🔐 RBAC, 🔒 TLS, 🔒 cert-manager, catálogo de apps |
@@ -49,6 +49,7 @@ crud-k8s-lab/
 ├── docker-compose.yml      # 🐳 Ambiente local completo
 ├── pom.xml                 # 🏗️ Dependências Maven
 ├── prometheus.yml          # 🔥 Config do Prometheus (Docker Compose)
+├── seaweedfs-s3.json       # 🪣 Config de credenciais S3 (SeaweedFS)
 ├── helm/crud-app/          # ⎈ Helm chart (deploy K8s)
 ├── k8s/                    # 📄 YAMLs puros (para aprender)
 ├── docs/                   # 📚 Guias de estudo
@@ -81,7 +82,8 @@ crud-k8s-lab/
 | [`docs/roteiro-kubernetes.md`](docs/roteiro-kubernetes.md) | ☸️ Conceitos K8s (Pod, Deployment, Service, Ingress) |
 | [`docs/roteiro-helm.md`](docs/roteiro-helm.md) | ⎈ Helm charts, templates, comandos |
 | [`docs/roteiro-observabilidade.md`](docs/roteiro-observabilidade.md) | 🔥 Prometheus, 📊 Grafana, 📡 ServiceMonitor |
-| [`docs/roteiro-minio.md`](docs/roteiro-minio.md) | 🪣 Object storage, buckets, upload |
+| [`docs/roteiro-seaweedfs.md`](docs/roteiro-seaweedfs.md) | 🪣 SeaweedFS, object storage, buckets, upload |
+| [`docs/roteiro-minio.md`](docs/roteiro-minio.md) | 🪣 MinIO (conceitos, SDK Java, migração para S3) |
 | [`docs/roteiro-acesso-servicos.md`](docs/roteiro-acesso-servicos.md) | 🚦 Port-forward vs Ingress |
 | [`docs/roteiro-efk.md`](docs/roteiro-efk.md) | 🔍 EFK, logs centralizados, 📈 Kibana |
 | [`docs/roteiro-rancher.md`](docs/roteiro-rancher.md) | 🐄 Rancher, 🔐 RBAC, 🔒 TLS, cert-manager |
@@ -96,9 +98,9 @@ crud-k8s-lab/
 
 | Serviço | URL | Credenciais |
 |---------|-----|-------------|
-| 🍃 App (API) | http://crud-app.local/api/produtos | - |
+| 🍃 App (API) | http://app-a.local/api/produtos | - |
 | 🖥️ pgAdmin | http://pgadmin.local | admin@admin.com / admin |
-| 🪣 MinIO Console | http://minio.local | minioadmin / minioadmin |
+| 🪣 SeaweedFS (S3) | http://minio.local | minioadmin / minioadmin |
 | 📈 Kibana (logs) | http://kibana.local | - |
 | 📊 Grafana (métricas) | http://localhost:3000 (port-forward) | admin / admin |
 | 🐄 Rancher | https://rancher.local | admin / (sua senha) |

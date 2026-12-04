@@ -1,3 +1,25 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: seaweedfs-s3-config
+  namespace: crud-lab
+data:
+  s3.json: |
+    {
+      "identities": [
+        {
+          "name": "minioadmin",
+          "credentials": [
+            {
+              "accessKey": "minioadmin",
+              "secretKey": "minioadmin"
+            }
+          ],
+          "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+        }
+      ]
+    }
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -15,16 +37,18 @@ spec:
     spec:
       containers:
         - name: minio
-          image: minio/minio
-          args: ["server", "/data", "--console-address", ":9001"]
+          image: chrislusf/seaweedfs
+          args: ["server", "-s3", "-s3.port=9000", "-s3.config=/etc/seaweedfs/s3.json", "-dir=/data"]
           ports:
             - containerPort: 9000
-            - containerPort: 9001
-          env:
-            - name: MINIO_ROOT_USER
-              value: minioadmin
-            - name: MINIO_ROOT_PASSWORD
-              value: minioadmin
+            - containerPort: 9333
+          volumeMounts:
+            - name: s3config
+              mountPath: /etc/seaweedfs
+      volumes:
+        - name: s3config
+          configMap:
+            name: seaweedfs-s3-config
 ---
 apiVersion: v1
 kind: Service
@@ -38,6 +62,6 @@ spec:
     - name: api
       port: 9000
       targetPort: 9000
-    - name: console
-      port: 9001
-      targetPort: 9001
+    - name: master
+      port: 9333
+      targetPort: 9333

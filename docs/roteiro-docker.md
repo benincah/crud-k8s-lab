@@ -131,16 +131,14 @@ services:
 
   # ─── OBJECT STORAGE ─────────────────────────────────
   minio:
-    image: minio/minio
-    command: server /data --console-address ":9001"   # Comando customizado
+    image: chrislusf/seaweedfs
+    command: server -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json -dir=/data -volume.port=8888
     ports:
-      - "9000:9000"             # API
-      - "9001:9001"             # Console web
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      - "9000:9000"             # API S3
+      - "9333:9333"             # Master node
     volumes:
       - miniodata:/data
+      - ./seaweedfs-s3.json:/etc/seaweedfs/s3.json
 
   # ─── MONITORAMENTO ──────────────────────────────────
   prometheus:
@@ -171,7 +169,7 @@ services:
 # ─── VOLUMES NOMEADOS ───────────────────────────────
 volumes:
   pgdata:       # Dados do PostgreSQL persistem mesmo após "docker compose down"
-  miniodata:    # Dados do MinIO persistem
+  miniodata:    # Dados do SeaweedFS persistem
 ```
 
 ---
@@ -264,7 +262,7 @@ docker compose up --build
         │       └── Stage 2: JRE + .jar → imagem final (~280MB)
         │
         ├── Puxa imagem "postgres:16-alpine" do Docker Hub
-        ├── Puxa imagem "minio/minio" do Docker Hub
+        ├── Puxa imagem "chrislusf/seaweedfs" do Docker Hub
         ├── Puxa imagem "prom/prometheus" do Docker Hub
         ├── Puxa imagem "grafana/grafana" do Docker Hub
         ├── Puxa imagem "dpage/pgadmin4" do Docker Hub

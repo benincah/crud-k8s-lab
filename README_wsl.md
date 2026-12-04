@@ -65,6 +65,7 @@ mvn -version
 > e [`docs/roteiro-maven.md`](docs/roteiro-maven.md) — 🏗️ Maven, pom.xml
 
 ```bash
+#Copiar a pasta src para o WSL e depois:
 cd crud-k8s-lab
 mvn clean package -DskipTests
 ls target/*.jar
@@ -95,7 +96,7 @@ curl http://localhost:8080/api/produtos
 | Serviço | URL | Credenciais |
 |---------|-----|-------------|
 | App (API) | http://localhost:8080/api/produtos | - |
-| MinIO Console | http://localhost:9001 | minioadmin / minioadmin |
+| SeaweedFS (S3 API) | http://localhost:9000 | minioadmin / minioadmin |
 | Grafana | http://localhost:3000 | admin / admin |
 | Prometheus | http://localhost:9090 | - |
 | pgAdmin | http://localhost:5050 | admin@admin.com / admin |
@@ -197,26 +198,33 @@ kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 909
 kubectl apply -f k8s/01-postgres.yaml
 kubectl apply -f k8s/03-minio.yaml
 kubectl apply -f k8s/02-app.yaml
+kubectl apply -f k8s/04-netpol.yaml
 
 kubectl get all -n crud-lab
-kubectl logs -n crud-lab -l app=crud-app -f
+kubectl logs -n crud-lab -l app=app-a -f
 
 # Configurar /etc/hosts para Ingress
 # Descobrir IP do WSL:
 hostname -I | awk '{print $1}'
 
 # Adicionar ao /etc/hosts (WSL)
-sudo sh -c 'echo "<IP-DO-WSL> crud-app.local" >> /etc/hosts'
+sudo sh -c 'echo "<IP-DO-WSL> app-a.local" >> /etc/hosts'
+sudo sh -c 'echo "<IP-DO-WSL> app-b.local" >> /etc/hosts'
+sudo sh -c 'echo "<IP-DO-WSL> app-c.local" >> /etc/hosts'
 
 # No Windows: C:\Windows\System32\drivers\etc\hosts
-# Adicionar: <IP-DO-WSL> crud-app.local
+# Adicionar: <IP-DO-WSL> app-a.local app-b.local app-c.local
 
 # Testar
-curl http://crud-app.local/api/produtos
+curl http://app-a.local/api/produtos
+curl http://app-b.local/api/produtos
+curl http://app-c.local/api/produtos
 
-# OU via port-forward
-kubectl port-forward -n crud-lab svc/crud-app 8080:80 &
-curl http://localhost:8080/api/produtos
+# Testar NetworkPolicy (conectividade entre apps)
+kubectl exec -it deploy/app-a -n crud-lab -- /bin/sh
+# Dentro do pod:
+# curl --max-time 5 http://app-b/api/produtos   # ✅ deve funcionar
+# curl --max-time 5 http://app-c/api/produtos   # ❌ deve ser bloqueado
 ```
 
 ---
@@ -239,11 +247,12 @@ kubectl delete -f k8s/01-postgres.yaml
 > e [`docs/roteiro-acesso-servicos.md`](docs/roteiro-acesso-servicos.md) — 🚦 Port-forward vs Ingress
 
 O chart Helm inclui **toda a infraestrutura**:
-- App Java (Spring Boot)
+- App Java (Spring Boot) — 3 instâncias (app-a, app-b, app-c)
 - PostgreSQL
-- MinIO
+- SeaweedFS (object storage S3)
 - pgAdmin
 - ServiceMonitor (para Prometheus)
+- NetworkPolicies
 
 ```bash
 helm install crud-lab ./helm/crud-app -n crud-lab --create-namespace
@@ -259,28 +268,32 @@ hostname -I | awk '{print $1}'
 
 # Adicionar ao /etc/hosts do WSL
 sudo sh -c 'cat >> /etc/hosts << EOF
-<IP-DO-WSL> crud-app.local
+<IP-DO-WSL> app-a.local
+<IP-DO-WSL> app-b.local
+<IP-DO-WSL> app-c.local
 <IP-DO-WSL> pgadmin.local
 <IP-DO-WSL> minio.local
 EOF'
 
 # No Windows (C:\Windows\System32\drivers\etc\hosts), adicionar:
-# <IP-DO-WSL> crud-app.local pgadmin.local minio.local
+# <IP-DO-WSL> app-a.local app-b.local app-c.local pgadmin.local minio.local
 ```
 
 ### Acessar serviços via Ingress
 
 | Serviço | URL | Credenciais |
 |---------|-----|-------------|
-| App (API) | http://crud-app.local/api/produtos | - |
+| App-A (API) | http://app-a.local/api/produtos | - |
+| App-B (API) | http://app-b.local/api/produtos | - |
+| App-C (API) | http://app-c.local/api/produtos | - |
 | pgAdmin | http://pgadmin.local | admin@admin.com / admin |
-| MinIO Console | http://minio.local | minioadmin / minioadmin |
+| SeaweedFS (S3) | http://minio.local | minioadmin / minioadmin |
 
 ### Acessar serviços via port-forward (alternativa)
 
 ```bash
 kubectl port-forward -n crud-lab svc/pgadmin 5050:5050 &
-kubectl port-forward -n crud-lab svc/minio 9001:9001 &
+kubectl port-forward -n crud-lab svc/minio 9000:9000 &
 kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80 &
 kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 9090:9090 &
 ```
@@ -304,37 +317,39 @@ helm uninstall crud-lab -n crud-lab
 
 ---
 
-## Etapa 8: 🪣 MinIO - Upload de arquivos
+## Etapa 8: 🪣 SeaweedFS - Upload de arquivos
 
-> 📖 **Leia:** [`docs/roteiro-minio.md`](docs/roteiro-minio.md) — 🪣 Object storage, buckets, upload
+> 📖 **Leia:** [`docs/roteiro-seaweedfs.md`](docs/roteiro-seaweedfs.md) — 🪣 Object storage, buckets, upload
 
 ### Criar o bucket
 
 ```bash
-kubectl run minio-mc -n crud-lab --image=minio/mc --restart=Never --command -- \
-  sh -c "mc alias set myminio http://minio:9000 minioadmin minioadmin && mc mb myminio/produtos"
+kubectl run s3-init -n crud-lab --image=amazon/aws-cli --restart=Never -- \
+  sh -c "aws --endpoint-url http://minio:9000 s3 mb s3://produtos"
 sleep 10
-kubectl logs -n crud-lab minio-mc
-kubectl delete pod minio-mc -n crud-lab
+kubectl logs -n crud-lab s3-init
+kubectl delete pod s3-init -n crud-lab
 ```
 
 ### Testar upload
 
 ```bash
-curl -X POST http://crud-app.local/api/produtos \
+curl -X POST http://app-a.local/api/produtos \
   -H "Content-Type: application/json" \
   -d '{"nome":"Manual","descricao":"PDF do produto","preco":0}'
 
 echo "conteudo de teste" > meu-arquivo.pdf
 
-curl -X POST http://crud-app.local/api/produtos/1/upload \
+curl -X POST http://app-a.local/api/produtos/1/upload \
   -F "file=@meu-arquivo.pdf"
 ```
 
-### Verificar no MinIO Console
+### Verificar via AWS CLI
 
-1. Acesse http://minio.local (minioadmin / minioadmin)
-2. **Object Browser** → bucket **produtos** → `1/` → `meu-arquivo.pdf`
+```bash
+kubectl exec -n crud-lab deploy/app-a -- \
+  sh -c "aws --endpoint-url http://minio:9000 s3 ls s3://produtos/1/"
+```
 
 ---
 
@@ -409,8 +424,10 @@ kubectl get pods -n crud-lab -w
 ### Passo 4: Restart da app
 
 ```bash
-kubectl rollout restart deployment crud-lab-app -n crud-lab
-kubectl rollout status deployment crud-lab-app -n crud-lab --timeout=60s
+kubectl rollout restart deployment app-a -n crud-lab
+kubectl rollout restart deployment app-b -n crud-lab
+kubectl rollout restart deployment app-c -n crud-lab
+kubectl rollout status deployment app-a -n crud-lab --timeout=60s
 ```
 
 ### Passo 5: Recriar Fluentd
@@ -431,8 +448,8 @@ sudo sh -c 'echo "<IP-DO-WSL> kibana.local" >> /etc/hosts'
 ### Passo 7: Gerar logs e verificar
 
 ```bash
-for i in $(seq 1 10); do curl -s http://crud-app.local/api/produtos > /dev/null; done
-curl -X POST http://crud-app.local/api/produtos \
+for i in $(seq 1 10); do curl -s http://app-a.local/api/produtos > /dev/null; done
+curl -X POST http://app-a.local/api/produtos \
   -H "Content-Type: application/json" \
   -d '{"nome":"Teste EFK","descricao":"Log test","preco":10}'
 
@@ -538,7 +555,7 @@ kubectl delete pod -n crud-lab -l app=kibana
 O K3s usa containerd (formato CRI). O chart já usa o parser `regexp` correto. Se ver esse erro:
 
 ```bash
-kubectl exec -n crud-lab <fluentd-pod> -- head -3 /var/log/containers/*crud-lab-app*.log
+kubectl exec -n crud-lab <fluentd-pod> -- head -3 /var/log/containers/*app-a*.log
 helm upgrade crud-lab ./helm/crud-app -n crud-lab
 kubectl delete pod -n crud-lab -l app=fluentd
 ```
@@ -554,7 +571,7 @@ kubectl exec -n crud-lab deploy/elasticsearch -- curl -s -X DELETE "http://local
 kubectl exec -n crud-lab $(kubectl get pod -n crud-lab -l app=fluentd -o name | head -1) -- rm -f /var/log/fluentd-containers.log.pos
 kubectl delete pod -n crud-lab -l app=fluentd
 sleep 15
-for i in $(seq 1 5); do curl -s http://crud-app.local/api/produtos > /dev/null; done
+for i in $(seq 1 5); do curl -s http://app-a.local/api/produtos > /dev/null; done
 kubectl exec -n crud-lab deploy/elasticsearch -- curl -s http://localhost:9200/_cat/indices
 ```
 </details>
@@ -593,9 +610,11 @@ helm upgrade crud-lab ./helm/crud-app -n crud-lab
 
 | Serviço | URL | Credenciais | Protocolo |
 |---------|-----|-------------|-----------|
-| App (API) | http://crud-app.local/api/produtos | - | HTTP |
+| App-A (API) | http://app-a.local/api/produtos | - | HTTP |
+| App-B (API) | http://app-b.local/api/produtos | - | HTTP |
+| App-C (API) | http://app-c.local/api/produtos | - | HTTP |
 | pgAdmin | http://pgadmin.local | admin@admin.com / admin | HTTP |
-| MinIO Console | http://minio.local | minioadmin / minioadmin | HTTP |
+| SeaweedFS (S3) | http://minio.local | minioadmin / minioadmin | HTTP |
 | Kibana (logs) | http://kibana.local | - | HTTP |
 | Grafana (métricas) | http://<IP-DO-WSL>:30300 | admin / admin | HTTP |
 | Rancher | https://rancher.local | admin / (sua senha) | HTTPS |

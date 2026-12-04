@@ -16,11 +16,11 @@ Neste projeto focamos em **métricas** (Prometheus + Grafana).
 ## 2. Arquitetura da Observabilidade no projeto
 
 ```
-┌─────────────┐         ┌──────────────┐         ┌─────────────┐
-│  crud-app   │ ──────► │  Prometheus  │ ──────► │   Grafana   │
+┌───────────────┐         ┌──────────────┐         ┌─────────────┐
+│  app-a/b/c   │ ──────► │  Prometheus  │ ──────► │   Grafana   │
 │ (expõe      │  scrape │ (coleta e    │  query  │ (visualiza  │
 │  métricas)  │  /15s   │  armazena)   │         │  dashboards)│
-└─────────────┘         └──────────────┘         └─────────────┘
+└───────────────┘         └──────────────┘         └─────────────┘
   :8080/actuator/          :9090                    :3000
   prometheus
 ```
@@ -130,14 +130,14 @@ Um **ServiceMonitor** é um recurso customizado (CRD) do Prometheus Operator. El
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: crud-lab-app
+  name: app-a
   namespace: crud-lab
   labels:
     release: monitoring          # ← OBRIGATÓRIO (explicado abaixo)
 spec:
   selector:
     matchLabels:
-      app: crud-lab-app          # ← Encontra o Service com esta label
+      app: app-a                 # ← Encontra o Service com esta label
   namespaceSelector:
     matchNames:
       - crud-lab                 # ← Em qual namespace procurar
@@ -152,13 +152,13 @@ spec:
 ```
 ServiceMonitor (label: release=monitoring)
     │
-    │ selector: app=crud-lab-app
+    │ selector: app=app-a
     ▼
-Service (name: crud-lab-app, label: app=crud-lab-app, port name: "http")
+Service (name: app-a, label: app=app-a, port name: "http")
     │
-    │ selector: app=crud-lab-app
+    │ selector: app=app-a
     ▼
-Pods (2 réplicas da app, porta 8080)
+Pods (app-a, app-b, app-c, porta 8080)
     │
     ▼
 /actuator/prometheus → métricas coletadas!
@@ -237,12 +237,12 @@ O ServiceMonitor encontra o Service via **label** e conecta na **porta pelo nome
 apiVersion: v1
 kind: Service
 metadata:
-  name: crud-lab-app
+  name: app-a
   labels:
-    app: crud-lab-app        # ← ServiceMonitor usa esta label para encontrar
+    app: app-a               # ← ServiceMonitor usa esta label para encontrar
 spec:
   selector:
-    app: crud-lab-app
+    app: app-a
   ports:
     - name: http             # ← NOME obrigatório! ServiceMonitor referencia por nome
       port: 80
@@ -255,7 +255,7 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: crud-lab-app
+  name: app-a
   # ❌ Sem labels → ServiceMonitor não encontra
 spec:
   ports:
@@ -267,9 +267,9 @@ spec:
 
 | Requisito | Onde | Exemplo |
 |-----------|------|--------|
-| Label no Service | `metadata.labels` | `app: crud-lab-app` |
+| Label no Service | `metadata.labels` | `app: app-a` |
 | Nome na porta | `spec.ports[].name` | `http` |
-| ServiceMonitor selector | `spec.selector.matchLabels` | `app: crud-lab-app` |
+| ServiceMonitor selector | `spec.selector.matchLabels` | `app: app-a` |
 | ServiceMonitor port | `spec.endpoints[].port` | `http` (o nome, não o número) |
 
 ---
@@ -282,8 +282,8 @@ Para ver os targets:
 
 1. Acesse Prometheus UI (http://localhost:9090)
 2. Vá em **Status > Targets**
-3. Procure o job `crud-lab-app`
-4. Deve mostrar 2 targets (2 réplicas) com estado `UP`
+3. Procure o job `app-a` (ou `app-b`, `app-c`)
+4. Deve mostrar 3 targets (app-a, app-b, app-c) com estado `UP`
 
 Ou via API:
 
@@ -320,14 +320,14 @@ Prometheus (namespace: monitoring)
     ▼
 ServiceMonitor (namespace: crud-lab, label: release=monitoring)
     │
-    │ selector: app=crud-lab-app
+    │ selector: app=app-a (ou app-b, app-c)
     │ namespaceSelector: crud-lab
     ▼
-Service (namespace: crud-lab, label: app=crud-lab-app, porta: "http")
+Service (namespace: crud-lab, label: app=app-a, porta: "http")
     │
-    │ selector: app=crud-lab-app
+    │ selector: app=app-a
     ▼
-Pods (namespace: crud-lab, label: app=crud-lab-app)
+Pods (namespace: crud-lab, label: app=app-a, app-b, app-c)
     │
     ▼
 Scrape: GET :8080/actuator/prometheus a cada 15s
@@ -496,11 +496,11 @@ Grafana (:3000) ← dashboard importado (ID 4701)
 ### Kubernetes (Etapas 4-7):
 
 ```
-App (pod com label app=crud-lab-app)
+App (pods com labels app=app-a, app=app-b, app=app-c)
   ↑
-Service (label: app=crud-lab-app, porta nomeada "http")
+Service app-a|b|c (label: app=app-a|b|c, porta nomeada "http")
   ↑
-ServiceMonitor (label: release=monitoring, selector: app=crud-lab-app)
+ServiceMonitor (label: release=monitoring, selector: app=app-a ou app-b ou app-c)
   ↑
 Prometheus (filtra por serviceMonitorSelector: release=monitoring)
   ↓ query
@@ -516,11 +516,13 @@ Grafana (:3000) ← datasource já configurado pelo kube-prometheus-stack
 ```bash
 # 1. Gerar tráfego na app
 for i in $(seq 1 100); do
-  curl -s http://localhost:8080/api/produtos > /dev/null
+  curl -s http://app-a.local/api/produtos > /dev/null
 done
 
-# 2. Ver métricas brutas
+# 2. Ver métricas brutas (Docker Compose)
 curl http://localhost:8080/actuator/prometheus | grep http_server_requests
+# Ou via Ingress (K8s):
+curl http://app-a.local/actuator/prometheus | grep http_server_requests
 
 # 3. No Prometheus (http://localhost:9090), consultar:
 #    rate(http_server_requests_seconds_count[1m])

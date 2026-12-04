@@ -37,8 +37,8 @@ kubectl port-forward -n <namespace> svc/<service-name> <porta-local>:<porta-serv
 # pgAdmin — acessa em http://localhost:5050
 kubectl port-forward -n crud-lab svc/pgadmin 5050:5050
 
-# MinIO Console — acessa em http://localhost:9001
-kubectl port-forward -n crud-lab svc/minio 9001:9001
+# SeaweedFS S3 API — acessa em http://localhost:9000
+kubectl port-forward -n crud-lab svc/minio 9000:9000
 
 # Grafana — acessa em http://localhost:3000
 kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80
@@ -89,9 +89,11 @@ O Ingress é um **roteador HTTP permanente** que roda dentro do cluster. Ele rec
 ### Como funciona?
 
 ```
-[Seu browser] → http://pgadmin.local → [Ingress Controller] → svc/pgadmin → [Pod]
-                http://minio.local   → [Ingress Controller] → svc/minio   → [Pod]
-                http://crud-app.local → [Ingress Controller] → svc/crud-app → [Pod]
+[Seu browser] → http://app-a.local  → [Ingress Controller] → svc/app-a   → [Pod]
+                http://app-b.local  → [Ingress Controller] → svc/app-b   → [Pod]
+                http://app-c.local  → [Ingress Controller] → svc/app-c   → [Pod]
+                http://pgadmin.local → [Ingress Controller] → svc/pgadmin → [Pod]
+                http://minio.local  → [Ingress Controller] → svc/minio   → [Pod]
 ```
 
 ### Por que é mais elegante?
@@ -111,7 +113,9 @@ kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/cont
 2. **Hostnames no /etc/hosts** (mapeia nomes para localhost):
 ```bash
 sudo sh -c 'cat >> /etc/hosts << EOF
-127.0.0.1 crud-app.local
+127.0.0.1 app-a.local
+127.0.0.1 app-b.local
+127.0.0.1 app-c.local
 127.0.0.1 pgadmin.local
 127.0.0.1 minio.local
 EOF'
@@ -146,11 +150,14 @@ spec:
 
 | Serviço | URL (Ingress) | Credenciais |
 |---------|---------------|-------------|
-| App (API) | http://crud-app.local/api/produtos | - |
+| App-A (API) | http://app-a.local/api/produtos | - |
+| App-B (API) | http://app-b.local/api/produtos | - |
+| App-C (API) | http://app-c.local/api/produtos | - |
 | pgAdmin | http://pgadmin.local | admin@admin.com / admin |
-| MinIO Console | http://minio.local | minioadmin / minioadmin |
+| SeaweedFS (S3) | http://minio.local | minioadmin / minioadmin |
 
 > 💡 Grafana e Prometheus ficam em outro namespace (`monitoring`), então precisam de Ingress separado ou continuam via port-forward.
+> SeaweedFS não tem console web — use a S3 API (porta 9000) ou `aws cli` para gerenciar buckets.
 
 ### Vantagens
 
@@ -184,7 +191,7 @@ spec:
 
 Use **ambos** — cada um tem seu lugar:
 
-- **Ingress** para serviços que você acessa frequentemente (app, pgAdmin, MinIO)
+- **Ingress** para serviços que você acessa frequentemente (app-a/b/c, pgAdmin, SeaweedFS)
 - **Port-forward** para acessos pontuais (Grafana, Prometheus — que ficam no namespace `monitoring`)
 
 ---

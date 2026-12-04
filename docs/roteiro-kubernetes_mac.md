@@ -26,10 +26,12 @@ Após isso, o Ingress do `02-app.yaml` funciona normalmente.
 No Mac, edite diretamente:
 
 ```bash
-sudo sh -c 'echo "127.0.0.1 crud-app.local" >> /etc/hosts'
+sudo sh -c 'echo "127.0.0.1 app-a.local" >> /etc/hosts'
+sudo sh -c 'echo "127.0.0.1 app-b.local" >> /etc/hosts'
+sudo sh -c 'echo "127.0.0.1 app-c.local" >> /etc/hosts'
 ```
 
-Depois `curl http://crud-app.local/api/produtos` funciona.
+Depois `curl http://app-a.local/api/produtos` funciona.
 
 ---
 
@@ -38,7 +40,7 @@ Depois `curl http://crud-app.local/api/produtos` funciona.
 `localhost` funciona diretamente (sem descobrir IP):
 
 ```bash
-kubectl port-forward -n crud-lab svc/crud-app 8080:80
+kubectl port-forward -n crud-lab svc/app-a 8080:80
 # Acesse: http://localhost:8080/api/produtos
 ```
 
@@ -82,11 +84,11 @@ echo "cG9zdGdyZXM=" | base64 --decode
 Se não quiser instalar Ingress Controller, port-forward resolve para estudo:
 
 ```bash
-# App
-kubectl port-forward -n crud-lab svc/crud-app 8080:80 &
+# App-A
+kubectl port-forward -n crud-lab svc/app-a 8080:80 &
 
-# MinIO Console
-kubectl port-forward -n crud-lab svc/minio 9001:9001 &
+# SeaweedFS (S3 API)
+kubectl port-forward -n crud-lab svc/minio 9000:9000 &
 
 # Grafana (se instalado via Helm na etapa 4)
 kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80 &

@@ -17,8 +17,8 @@
 Sem EFK:
 ```bash
 # Precisa saber qual pod olhar
-kubectl logs crud-lab-app-7bdbdc68ff-pgbsp -n crud-lab
-kubectl logs crud-lab-app-7bdbdc68ff-vpb44 -n crud-lab
+kubectl logs app-a-7bdbdc68ff-pgbsp -n crud-lab
+kubectl logs app-b-7bdbdc68ff-vpb44 -n crud-lab
 # E se o pod morreu? Logs perdidos!
 ```
 
@@ -278,7 +278,7 @@ level: "ERROR" AND logger_name: "ProdutoController"
 
 ### Fluentd com "pattern not matched"
 → O container runtime mudou ou o parser está errado.
-→ Verifique o formato real dos logs: `kubectl exec -n crud-lab <fluentd-pod> -- head -5 /var/log/containers/*crud-lab-app*.log`
+→ Verifique o formato real dos logs: `kubectl exec -n crud-lab <fluentd-pod> -- head -5 /var/log/containers/*app-a*.log`
 → Se o formato for `timestamp stdout F mensagem`, use o parser `regexp` (formato CRI). Se for JSON puro, use `@type json`.
 → Após corrigir o ConfigMap, delete o pod do Fluentd para recriar: `kubectl delete pod -n crud-lab -l app=fluentd`
 
@@ -299,13 +299,13 @@ kubectl delete pod -n crud-lab -l app=fluentd
 
 # 4. Aguardar e gerar tráfego novo
 sleep 15
-for i in $(seq 1 5); do curl -s http://crud-app.local/api/produtos > /dev/null; done
+for i in $(seq 1 5); do curl -s http://app-a.local/api/produtos > /dev/null; done
 
 # 5. Verificar (deve mostrar novo índice sem erros)
 kubectl exec -n crud-lab deploy/elasticsearch -- curl -s http://localhost:9200/_cat/indices
 kubectl logs -n crud-lab -l app=fluentd --tail=5
 ```
-→ **Prevenção:** A config do Fluentd usa `read_from_head: false` para ignorar logs antigos de startup e coleta apenas da app (`crud-lab-app-*.log`), excluindo logs do próprio Elasticsearch, Kibana e Fluentd.
+→ **Prevenção:** A config do Fluentd usa `read_from_head: false` para ignorar logs antigos de startup e coleta apenas da app (`app-a-*.log`), excluindo logs do próprio Elasticsearch, Kibana e Fluentd.
 
 ### Fluentd em CrashLoopBackOff
 → Verifique logs do Fluentd: `kubectl logs -n crud-lab -l app=fluentd`

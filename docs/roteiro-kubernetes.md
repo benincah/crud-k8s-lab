@@ -67,20 +67,20 @@ kubectl delete pod <nome> -n crud-lab           # Deletar (Deployment recria)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: crud-app              # Nome do deployment
+  name: app-a              # Nome do deployment
   namespace: crud-lab
 spec:
-  replicas: 2                 # Quantos pods manter rodando
+  replicas: 1                 # Quantos pods manter rodando
   selector:
     matchLabels:
-      app: crud-app           # Como identificar os pods deste deployment
+      app: app-a           # Como identificar os pods deste deployment
   template:                   # Template do Pod que será criado
     metadata:
       labels:
-        app: crud-app         # Label que o selector usa para encontrar
+        app: app-a         # Label que o selector usa para encontrar
     spec:
       containers:
-        - name: crud-app
+        - name: app-a
           image: localhost:5001/crud-k8s-lab:latest   # Imagem Docker
           ports:
             - containerPort: 8080                      # Porta do container
@@ -114,10 +114,10 @@ spec:
 **Comandos úteis:**
 ```bash
 kubectl get deployments -n crud-lab
-kubectl describe deployment crud-app -n crud-lab
-kubectl scale deployment crud-app --replicas=3 -n crud-lab   # Escalar
-kubectl rollout status deployment crud-app -n crud-lab       # Status do rollout
-kubectl rollout restart deployment crud-app -n crud-lab      # Reiniciar pods
+kubectl describe deployment app-a -n crud-lab
+kubectl scale deployment app-a --replicas=3 -n crud-lab   # Escalar
+kubectl rollout status deployment app-a -n crud-lab       # Status do rollout
+kubectl rollout restart deployment app-a -n crud-lab      # Reiniciar pods
 ```
 
 ---
@@ -132,11 +132,11 @@ kubectl rollout restart deployment crud-app -n crud-lab      # Reiniciar pods
 apiVersion: v1
 kind: Service
 metadata:
-  name: crud-app              # Este nome vira DNS interno: crud-app.crud-lab.svc.cluster.local
+  name: app-a              # Este nome vira DNS interno: app-a.crud-lab.svc.cluster.local
   namespace: crud-lab
 spec:
   selector:
-    app: crud-app             # Direciona tráfego para pods com esta label
+    app: app-a             # Direciona tráfego para pods com esta label
   ports:
     - port: 80                # Porta que o Service expõe
       targetPort: 8080        # Porta real do container
@@ -155,7 +155,7 @@ spec:
 spec:
   type: NodePort
   selector:
-    app: crud-app
+    app: app-a
   ports:
     - port: 80
       targetPort: 8080
@@ -173,8 +173,8 @@ jdbc:postgresql://postgres:5432/crudlab
 **Comandos úteis:**
 ```bash
 kubectl get svc -n crud-lab
-kubectl describe svc crud-app -n crud-lab
-kubectl port-forward svc/crud-app 8080:80 -n crud-lab   # Acessar do seu PC
+kubectl describe svc app-a -n crud-lab
+kubectl port-forward svc/app-a 8080:80 -n crud-lab   # Acessar do seu PC
 ```
 
 ---
@@ -194,14 +194,14 @@ metadata:
 spec:
   ingressClassName: nginx
   rules:
-    - host: crud-app.local          # Quando acessar este domínio...
+    - host: app-a.local          # Quando acessar este domínio...
       http:
         paths:
           - path: /                  # ...qualquer path...
             pathType: Prefix
             backend:
               service:
-                name: crud-app      # ...vai para este Service...
+                name: app-a         # ...vai para este Service...
                 port:
                   number: 80        # ...nesta porta
 ```
@@ -212,14 +212,34 @@ spec:
 spec:
   ingressClassName: nginx
   rules:
-    - host: crud-app.local
+    - host: app-a.local
       http:
         paths:
           - path: /
             pathType: Prefix
             backend:
               service:
-                name: crud-app
+                name: app-a
+                port:
+                  number: 80
+    - host: app-b.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: app-b
+                port:
+                  number: 80
+    - host: app-c.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: app-c
                 port:
                   number: 80
     - host: minio.local
@@ -231,7 +251,7 @@ spec:
               service:
                 name: minio
                 port:
-                  number: 9001
+                  number: 9000
 ```
 
 **Pré-requisito:** Precisa de um Ingress Controller instalado (K3s já vem com Traefik).
@@ -401,11 +421,11 @@ data:
 Labels são "etiquetas" nos recursos. Selectors são "filtros" que usam essas etiquetas.
 
 ```
-Deployment (selector: app=crud-app)
-    └── cria Pods com label: app=crud-app
+Deployment (selector: app=app-a)
+    └── cria Pods com label: app=app-a
 
-Service (selector: app=crud-app)
-    └── direciona tráfego para Pods com label: app=crud-app
+Service (selector: app=app-a)
+    └── direciona tráfego para Pods com label: app=app-a
 ```
 
 É assim que Service sabe para quais Pods enviar tráfego, e Deployment sabe quais Pods são "seus".
@@ -428,10 +448,10 @@ kubectl apply -f arquivo.yaml              # Criar/atualizar
 kubectl delete -f arquivo.yaml             # Remover
 
 # Acesso rápido
-kubectl port-forward svc/crud-app 8080:80 -n crud-lab
+kubectl port-forward svc/app-a 8080:80 -n crud-lab
 
 # Escalar
-kubectl scale deployment crud-app --replicas=5 -n crud-lab
+kubectl scale deployment app-a --replicas=5 -n crud-lab
 ```
 
 ---

@@ -13,8 +13,8 @@ Este guia mostra como fazer o deploy de toda a stack **crud-lab** usando exclusi
 | Namespace `crud-lab` | Cluster Explorer > Namespaces |
 | Secret `postgres-secret` | Storage > Secrets |
 | PostgreSQL | Workloads > Deployments |
-| MinIO | Workloads > Deployments |
-| App Java (crud-lab-app) | Apps > Repositories + Charts **ou** Workloads > Deployments |
+| SeaweedFS (object storage) | Workloads > Deployments |
+| App Java (app-a, app-b, app-c) | Apps > Repositories + Charts **ou** Workloads > Deployments |
 | pgAdmin | Workloads > Deployments |
 | Services | Service Discovery > Services |
 | Ingresses | Service Discovery > Ingresses |
@@ -54,8 +54,8 @@ Se o chart `helm/crud-app/` já está em um registry Git acessível (GitHub, por
 ### Passo 3: Verificar
 
 - **Workloads > Pods** (namespace: `crud-lab`) → todos Running
-- **Service Discovery > Ingresses** → `crud-app.local`, `pgadmin.local`, `minio.local`, `kibana.local`
-- Acesse http://crud-app.local/api/produtos no browser
+- **Service Discovery > Ingresses** → `app-a.local`, `pgadmin.local`, `minio.local`, `kibana.local`
+- Acesse http://app-a.local/api/produtos no browser
 
 ### Upgrade / Rollback
 
@@ -115,48 +115,52 @@ Use este caminho para aprender o que cada recurso faz individualmente.
    - **Selectors:** `app = postgres` (deve corresponder ao label do Deployment)
 3. **Create**
 
-### Passo 4: Deploy do MinIO
+### Passo 4: Deploy do SeaweedFS (object storage S3)
 
 1. **Workloads > Deployments** → **Create**
 2. Configure:
    - **Namespace:** `crud-lab`
    - **Name:** `minio`
-   - **Container Image:** `minio/minio:latest`
-   - **Args/Command:** Command: `minio` / Args: `server /data --console-address :9001`
-   - **Ports:** `9000` (API) e `9001` (Console)
-3. Em **Environment Variables** (Add Variable):
-
-| Variable | Value |
-|----------|-------|
-| `MINIO_ROOT_USER` | `minioadmin` |
-| `MINIO_ROOT_PASSWORD` | `minioadmin` |
-
+   - **Container Image:** `chrislusf/seaweedfs`
+   - **Args/Command:** Args: `server -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json -dir=/data -volume.port=8888`
+   - **Ports:** `9000` (S3 API) e `9333` (master)
+3. Em **Storage** → **Add Volume** → **ConfigMap** → selecione `seaweedfs-s3-config`
+   - Mount Path: `/etc/seaweedfs`
 4. **Create**
 
-#### Criar Service e Ingress para MinIO
+> ⚠️ Antes de criar o Deployment, crie o ConfigMap com as credenciais S3:
+> **Storage > ConfigMaps** → **Create** → Name: `seaweedfs-s3-config`, Namespace: `crud-lab`
+> Key: `s3.json`, Value:
+> ```json
+> {"identities":[{"name":"minioadmin","credentials":[{"accessKey":"minioadmin","secretKey":"minioadmin"}],"actions":["Admin","Read","Write","List","Tagging"]}]}
+> ```
+
+#### Criar Service e Ingress para SeaweedFS
 
 **Service:**
 1. **Service Discovery > Services** → **Create** → **ClusterIP**
    - Name: `minio`, Namespace: `crud-lab`
-   - Port `9000` → Target `9000` (API)
-   - Port `9001` → Target `9001` (Console)
+   - Port `9000` → Target `9000` (S3 API)
+   - Port `9333` → Target `9333` (master)
    - Selector: `app = minio`
 
-**Ingress (console):**
+**Ingress (S3 API):**
 1. **Service Discovery > Ingresses** → **Create**
    - Namespace: `crud-lab`
    - Name: `minio-ingress`
-   - **Rules:** Host: `minio.local` → Path: `/` → Service: `minio` → Port: `9001`
+   - **Rules:** Host: `minio.local` → Path: `/` → Service: `minio` → Port: `9000`
    - Ingress Class: `nginx`
 2. **Create**
 
-### Passo 5: Deploy da App Java
+### Passo 5: Deploy da App Java (3 instâncias)
+
+Repita os passos abaixo **3 vezes**, trocando `app-a` por `app-b` e `app-c`:
 
 1. **Workloads > Deployments** → **Create**
 2. Configure:
    - **Namespace:** `crud-lab`
-   - **Name:** `crud-lab-app`
-   - **Replicas:** 2
+   - **Name:** `app-a` (depois `app-b`, `app-c`)
+   - **Replicas:** 1
    - **Container Image:** `localhost:5001/crud-k8s-lab:latest`
    - **Pull Policy:** Always
    - **Ports:** Container Port `8080`
@@ -164,32 +168,37 @@ Use este caminho para aprender o que cada recurso faz individualmente.
 
 | Variable | Value |
 |----------|-------|
-| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://postgres:5432/crudlab` |
-| `SPRING_DATASOURCE_USERNAME` | `postgres` |
-| `SPRING_DATASOURCE_PASSWORD` | `postgres` |
+| `DB_HOST` | `postgres` |
+| `DB_PORT` | `5432` |
+| `DB_NAME` | `crudlab` |
+| `DB_USER` | `postgres` |
+| `DB_PASS` | `postgres` |
 | `MINIO_URL` | `http://minio:9000` |
 | `MINIO_ACCESS_KEY` | `minioadmin` |
 | `MINIO_SECRET_KEY` | `minioadmin` |
 | `MINIO_BUCKET` | `produtos` |
 | `SPRING_PROFILES_ACTIVE` | `json` |
 
-4. Em **Health Check** (opcional mas recomendado):
+4. Em **Health Check**:
    - **Liveness:** HTTP GET `/actuator/health`, port `8080`, initial delay `30s`
    - **Readiness:** HTTP GET `/actuator/health`, port `8080`, initial delay `20s`
 5. **Create**
 
-#### Criar Service e Ingress para a App
+#### Criar Services e Ingress para as Apps
 
-**Service:**
+**Services (criar 3 — um para cada app):**
 1. **Service Discovery > Services** → **Create** → **ClusterIP**
-   - Name: `crud-lab-app`, Namespace: `crud-lab`
+   - Name: `app-a` (depois `app-b`, `app-c`), Namespace: `crud-lab`
    - Port `80` → Target `8080`
-   - Selector: `app = crud-lab-app`
+   - Selector: `app = app-a` (ajuste para cada)
 
-**Ingress:**
+**Ingress (único com 3 regras):**
 1. **Service Discovery > Ingresses** → **Create**
    - Name: `crud-app-ingress`, Namespace: `crud-lab`
-   - **Rules:** Host: `crud-app.local` → Path: `/` → Service: `crud-lab-app` → Port: `80`
+   - **Rules:**
+     - Host: `app-a.local` → Path: `/` → Service: `app-a` → Port: `80`
+     - Host: `app-b.local` → Path: `/` → Service: `app-b` → Port: `80`
+     - Host: `app-c.local` → Path: `/` → Service: `app-c` → Port: `80`
    - Ingress Class: `nginx`
 2. **Create**
 
@@ -231,12 +240,14 @@ Use este caminho para aprender o que cada recurso faz individualmente.
 
 No Rancher:
 1. **Workloads > Pods** → Filtro: namespace `crud-lab` → todos devem estar **Running**
-2. **Service Discovery > Ingresses** → 3 ingresses listados com hosts configurados
+2. **Service Discovery > Ingresses** → ingresses listados com hosts configurados
 
 No browser:
-- http://crud-app.local/api/produtos → resposta JSON (lista vazia ou com dados)
+- http://app-a.local/api/produtos → resposta JSON (lista vazia ou com dados)
+- http://app-b.local/api/produtos → resposta JSON
+- http://app-c.local/api/produtos → resposta JSON
 - http://pgadmin.local → tela de login do pgAdmin
-- http://minio.local → console do MinIO
+- http://minio.local → S3 API do SeaweedFS (use `aws cli` para gerenciar buckets)
 
 ---
 
@@ -261,5 +272,5 @@ No browser:
 
 - **Opção A (chart via Git)** é mais rápida e reproduzível — qualquer mudança no Git pode ser sincronizada.
 - **Opção B (manual)** é excelente para entender o que cada recurso K8s faz por trás do Helm.
-- Os **labels/selectors** são críticos: o Service precisa selecionar os pods corretos (ex: `app = crud-lab-app`). Ao criar Deployments pelo Rancher, ele gera labels automaticamente baseados no nome — use esses mesmos labels nos Services.
+- Os **labels/selectors** são críticos: o Service precisa selecionar os pods corretos (ex: `app = app-a`). Ao criar Deployments pelo Rancher, ele gera labels automaticamente baseados no nome — use esses mesmos labels nos Services.
 - Para o registry local (`localhost:5001`), a imagem precisa ter sido `docker push` antes. Isso ainda exige o terminal uma vez (ou um CI/CD).

@@ -16,7 +16,7 @@ Este guia adiciona à stack existente:
 | GUI K8s | LENS (desktop app) | **Rancher** (web, com RBAC) |
 | Logs | `kubectl logs` (manual) | **EFK** (centralizado, pesquisável) |
 | Métricas | Prometheus + Grafana | Prometheus + Grafana (mantém) |
-| Object Storage | MinIO | MinIO (mantém) |
+| Object Storage | SeaweedFS (S3) | SeaweedFS (mantém) |
 | Banco | PostgreSQL | PostgreSQL (mantém) |
 | Certificados | Nenhum (HTTP) | **cert-manager** + TLS (HTTPS para Rancher) |
 
@@ -94,8 +94,10 @@ kubectl get pods -n crud-lab -w
 ### Passo 4: Restart da app (para usar a imagem nova com logging)
 
 ```bash
-kubectl rollout restart deployment crud-lab-app -n crud-lab
-kubectl rollout status deployment crud-lab-app -n crud-lab --timeout=60s
+kubectl rollout restart deployment app-a -n crud-lab
+kubectl rollout restart deployment app-b -n crud-lab
+kubectl rollout restart deployment app-c -n crud-lab
+kubectl rollout status deployment app-a -n crud-lab --timeout=60s
 ```
 
 ### Passo 5: Recriar Fluentd (para pegar os novos arquivos de log)
@@ -116,8 +118,8 @@ sudo sh -c 'echo "127.0.0.1 kibana.local" >> /etc/hosts'
 
 ```bash
 # Gerar tráfego
-for i in $(seq 1 10); do curl -s http://crud-app.local/api/produtos > /dev/null; done
-curl -X POST http://crud-app.local/api/produtos \
+for i in $(seq 1 10); do curl -s http://app-a.local/api/produtos > /dev/null; done
+curl -X POST http://app-a.local/api/produtos \
   -H "Content-Type: application/json" \
   -d '{"nome":"Teste EFK","descricao":"Log test","preco":10}'
 
@@ -188,7 +190,7 @@ O Docker Desktop usa **containerd** (formato CRI). O chart já usa o parser `reg
 
 ```bash
 # Verificar formato real dos logs no node
-kubectl exec -n crud-lab <fluentd-pod> -- head -3 /var/log/containers/*crud-lab-app*.log
+kubectl exec -n crud-lab <fluentd-pod> -- head -3 /var/log/containers/*app-a*.log
 
 # Após corrigir o ConfigMap, recriar o Fluentd
 helm upgrade crud-lab ./helm/crud-app -n crud-lab
@@ -211,7 +213,7 @@ kubectl delete pod -n crud-lab -l app=fluentd
 
 # 3. Gerar tráfego e verificar
 sleep 15
-for i in $(seq 1 5); do curl -s http://crud-app.local/api/produtos > /dev/null; done
+for i in $(seq 1 5); do curl -s http://app-a.local/api/produtos > /dev/null; done
 kubectl exec -n crud-lab deploy/elasticsearch -- curl -s http://localhost:9200/_cat/indices
 ```
 </details>
@@ -323,9 +325,11 @@ kubectl get clusterrolebindings | grep rancher | head -10
 
 | Serviço | URL | Credenciais | Protocolo |
 |---------|-----|-------------|-----------|
-| App (API) | http://crud-app.local/api/produtos | - | HTTP |
+| App-A (API) | http://app-a.local/api/produtos | - | HTTP |
+| App-B (API) | http://app-b.local/api/produtos | - | HTTP |
+| App-C (API) | http://app-c.local/api/produtos | - | HTTP |
 | pgAdmin | http://pgadmin.local | admin@admin.com / admin | HTTP |
-| MinIO Console | http://minio.local | minioadmin / minioadmin | HTTP |
+| SeaweedFS (S3) | http://minio.local | minioadmin / minioadmin | HTTP |
 | Kibana (logs) | http://kibana.local | - | HTTP |
 | Grafana (métricas) | http://localhost:3000 | admin / admin | HTTP (port-forward) |
 | **Rancher** | https://rancher.local | admin / (sua senha) | **HTTPS** |
@@ -355,7 +359,7 @@ kubectl port-forward -n crud-lab svc/elasticsearch 9200:9200 &
 | `helm/crud-app/templates/efk.yaml` | **Novo** — Elasticsearch + Fluentd + Kibana (parser `regexp` para formato CRI, coleta apenas da app, `read_from_head: false`) |
 | `helm/crud-app/values.yaml` | Adicionado bloco `efk` |
 
-> ⚠️ **Nada foi removido ou substituído.** As ferramentas existentes (Prometheus, Grafana, MinIO, pgAdmin) continuam funcionando normalmente.
+> ⚠️ **Nada foi removido ou substituído.** As ferramentas existentes (Prometheus, Grafana, SeaweedFS, pgAdmin) continuam funcionando normalmente.
 
 ---
 

@@ -12,7 +12,7 @@ kubectl get pods -n crud-lab
 kubectl get svc -n crud-lab
 kubectl get ingress -n crud-lab
 kubectl get deployments -n crud-lab
-kubectl logs -n crud-lab -l app=crud-lab-app
+kubectl logs -n crud-lab -l app=app-a
 kubectl get events -n crud-lab --sort-by='.lastTimestamp'
 ```
 
@@ -139,11 +139,11 @@ O cluster roda no WSL, mas o LENS roda no Windows. Precisa "exportar" o kubeconf
 
 ### Escalar um Deployment
 
-1. **Workloads > Deployments** → `crud-lab-app`
+1. **Workloads > Deployments** → `app-a`
 2. Clique no deployment
 3. No painel, clique no ícone de **escalar** ou edite o YAML
 4. Altere `replicas` para o valor desejado
-5. Equivale a: `kubectl scale deployment crud-lab-app --replicas=3 -n crud-lab`
+5. Equivale a: `kubectl scale deployment app-a --replicas=3 -n crud-lab`
 
 ### Abrir terminal dentro de um pod
 

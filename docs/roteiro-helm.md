@@ -19,11 +19,14 @@ helm/crud-app/
     ├── deployment.yaml     # App Java (Spring Boot)
     ├── service.yaml        # Service + Ingress da app
     ├── postgres.yaml       # PostgreSQL (Deployment + Secret + Service)
-    ├── minio.yaml          # MinIO (Deployment + Service)
-    └── pgadmin.yaml        # pgAdmin (Deployment + Service)
+    ├── minio.yaml          # SeaweedFS (ConfigMap + Deployment + Service)
+    ├── pgadmin.yaml        # pgAdmin (Deployment + Service)
+    ├── netpol.yaml         # NetworkPolicies (app-a, app-b, app-c, postgres, minio)
+    ├── efk.yaml            # EFK stack (Elasticsearch + Fluentd + Kibana)
+    └── servicemonitor.yaml # ServiceMonitor para Prometheus
 ```
 
-> 💡 **Por que a infra está dentro do chart?** Porque o `helm install` deve subir tudo que a app precisa para funcionar. Sem o PostgreSQL e MinIO rodando, a app entra em `CrashLoopBackOff`. Incluir tudo no chart garante que um único comando cria o ambiente completo.
+> 💡 **Por que a infra está dentro do chart?** Porque o `helm install` deve subir tudo que a app precisa para funcionar. Sem o PostgreSQL e SeaweedFS rodando, a app entra em `CrashLoopBackOff`. Incluir tudo no chart garante que um único comando cria o ambiente completo.
 
 ---
 
@@ -49,7 +52,9 @@ appVersion: "1.0.0"                         # Versão da APP (código)
 Este é o "painel de controle" do chart. Quem instala pode sobrescrever qualquer valor.
 
 ```yaml
-replicaCount: 2                    # Quantos pods da app
+replicaCount: 1                    # Quantos pods da app
+
+appName: app-a                     # Identificador da instância (app-a | app-b | app-c)
 
 image:
   repository: localhost:5001/crud-k8s-lab    # Imagem Docker
@@ -62,7 +67,7 @@ service:
 
 ingress:
   enabled: true                    # Criar Ingress ou não
-  host: crud-app.local             # Hostname do Ingress
+  host: app-a.local                # Hostname do Ingress
 
 app:
   db:
@@ -81,12 +86,30 @@ postgres:
   enabled: true                    # Subir PostgreSQL junto com a app
 
 minio:
-  enabled: true                    # Subir MinIO junto com a app
+  enabled: true                    # Subir SeaweedFS junto com a app
+  ingress:
+    enabled: true
+    host: minio.local
 
 pgadmin:
   enabled: true                    # Subir pgAdmin (cliente visual do banco)
   email: admin@admin.com           # Login do pgAdmin
   password: admin                  # Senha do pgAdmin
+  ingress:
+    enabled: true
+    host: pgadmin.local
+
+serviceMonitor:
+  enabled: true                    # ServiceMonitor para Prometheus
+
+efk:
+  enabled: true                    # EFK stack (Elasticsearch + Fluentd + Kibana)
+  ingress:
+    enabled: true
+    host: kibana.local
+
+netpol:
+  enabled: true                    # NetworkPolicies entre app-a, app-b, app-c
 ```
 
 ### Como sobrescrever valores na instalação:
@@ -116,7 +139,7 @@ kind: Deployment
 metadata:
   name: {{ .Release.Name }}-app              # Ex: "crud-lab-app"
 spec:
-  replicas: {{ .Values.replicaCount }}       # Vem do values.yaml → 2
+  replicas: {{ .Values.replicaCount }}       # Vem do values.yaml → 1
   selector:
     matchLabels:
       app: {{ .Release.Name }}-app
@@ -189,7 +212,7 @@ metadata:
 spec:
   ingressClassName: nginx
   rules:
-    - host: {{ .Values.ingress.host }}       # → "crud-app.local"
+    - host: {{ .Values.ingress.host }}       # → "app-a.local" (configurado no values.yaml)
       http:
         paths:
           - path: /
@@ -204,7 +227,7 @@ spec:
 
 ### Templates de infraestrutura (postgres.yaml, minio.yaml, pgadmin.yaml)
 
-A app depende de PostgreSQL e MinIO para funcionar. Sem eles, os pods entram em `CrashLoopBackOff`. Por isso o chart inclui templates para toda a infra.
+A app depende de PostgreSQL e SeaweedFS para funcionar. Sem eles, os pods entram em `CrashLoopBackOff`. Por isso o chart inclui templates para toda a infra.
 
 Cada template usa condicional `{{- if .Values.xxx.enabled }}` — se você setar `postgres.enabled: false` no values.yaml, o PostgreSQL não é criado (ex: quando usar um banco externo/gerenciado).
 
@@ -226,11 +249,12 @@ stringData:
 {{- end }}
 ```
 
-**minio.yaml** — cria Deployment + Service:
+**minio.yaml** — cria ConfigMap + Deployment + Service:
 ```yaml
 {{- if .Values.minio.enabled }}
-# Imagem: minio/minio
-# Portas: 9000 (API) e 9001 (Console)
+# ConfigMap com credenciais S3 (seaweedfs-s3-config)
+# Imagem: chrislusf/seaweedfs
+# Porta: 9000 (API S3), 9333 (master)
 # Credenciais vem de .Values.app.minio.accessKey/secretKey
 {{- end }}
 ```
@@ -244,11 +268,12 @@ stringData:
 {{- end }}
 ```
 
-> 💡 **Acessar no K8s (Docker Desktop):** Use port-forward para acessar pgAdmin e MinIO:
+> 💡 **Acessar no K8s (Docker Desktop):** Use port-forward para acessar pgAdmin e SeaweedFS (S3 API):
 > ```bash
 > kubectl port-forward -n crud-lab svc/pgadmin 5050:5050 &
-> kubectl port-forward -n crud-lab svc/minio 9001:9001 &
+> kubectl port-forward -n crud-lab svc/minio 9000:9000 &
 > ```
+> SeaweedFS não tem console web — use `aws cli` com `--endpoint-url http://localhost:9000` para gerenciar buckets.
 
 ---
 
@@ -368,8 +393,7 @@ helm uninstall crud-lab -n crud-lab
 - Vai recriar do zero com configurações diferentes
 - Quer liberar recursos do cluster
 
-> ⚠️ Após `uninstall`, os dados do PostgreSQL e MinIO são perdidos (a menos que usem PersistentVolumes)
-```
+> ⚠️ Após `uninstall`, os dados do PostgreSQL e SeaweedFS são perdidos (a menos que usem PersistentVolumes)
 
 ---
 
@@ -388,7 +412,7 @@ kind: Deployment
 metadata:
   name: crud-lab-app          # ← .Release.Name + "-app"
 spec:
-  replicas: 2                 # ← .Values.replicaCount
+  replicas: 1                 # ← .Values.replicaCount
   ...
     containers:
       - name: app

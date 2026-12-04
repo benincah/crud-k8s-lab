@@ -34,16 +34,14 @@ services:
       retries: 5
 
   minio:
-    image: minio/minio
-    command: server /data --console-address ":9001"
+    image: chrislusf/seaweedfs
+    command: server -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json -dir=/data -volume.port=8888
     ports:
       - "9000:9000"
-      - "9001:9001"
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      - "9333:9333"
     volumes:
       - miniodata:/data
+      - ./seaweedfs-s3.json:/etc/seaweedfs/s3.json
 
   prometheus:
     image: prom/prometheus
