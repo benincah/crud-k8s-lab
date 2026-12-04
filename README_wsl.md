@@ -77,6 +77,8 @@ ls target/*.jar
 
 > 📖 **Leia:** [`docs/roteiro-docker.md`](docs/roteiro-docker.md) — 🐳 Dockerfile, Docker Compose
 
+> 💡 **Objetivo desta etapa:** Aprender Docker Compose — redes internas, volumes, depends_on, healthcheck. O Prometheus e Grafana aqui são apenas para ver o conceito de multi-container funcionando. **Tudo será descartado no final desta etapa** — a configuração definitiva de observabilidade acontece na Etapa 4 (Kubernetes).
+
 ```bash
 docker compose up --build -d
 docker compose ps
@@ -114,11 +116,36 @@ curl http://localhost:8080/api/produtos
 2. **Connections > Data Sources > Add data source** → Prometheus
 3. URL: `http://prometheus:9090`
 4. **Save & Test**
-5. **Dashboards > Import** → ID `4701` (JVM Micrometer)
+5. **Dashboards > Import** → ID `4701` (JVM Micrometer) → selecione `Prometheus` → **Import**
+6. Corrigir datasource via API (necessário para os dropdowns funcionarem):
+   ```bash
+   DASH_UID=$(curl -s -u admin:admin http://localhost:3000/api/search | \
+     python3 -c "import json,sys;[print(d['uid']) for d in json.load(sys.stdin) if 'JVM' in d.get('title','')]" | head -1)
+
+   curl -s -u admin:admin http://localhost:3000/api/dashboards/uid/$DASH_UID | \
+     python3 -c "
+   import json,sys
+   data=json.load(sys.stdin)
+   dash=data['dashboard']
+   s=json.dumps(dash).replace('\${DS_PROMETHEUS}','prometheus')
+   dash=json.loads(s); dash['id']=None
+   print(json.dumps({'dashboard':dash,'overwrite':True}))" | \
+     curl -s -u admin:admin -X POST -H 'Content-Type: application/json' \
+       -d @- http://localhost:3000/api/dashboards/db
+   ```
+7. Gere tráfego para popular o dashboard:
+   ```bash
+   for i in $(seq 1 10); do curl -s http://localhost:8080/api/produtos > /dev/null; done
+   ```
+8. No dashboard, selecione nos dropdowns: **Application** = `crud-k8s-lab`, **Instance** = qualquer IP
+
+> ⚠️ Alguns painéis (uptime, start time) podem aparecer N/A — é uma limitação conhecida do dashboard 4701 com o Micrometer moderno, não um erro da sua configuração. Métricas de memória, CPU, threads e HTTP requests funcionam normalmente.
 
 ```bash
 docker compose down
 ```
+
+> ⚠️ `docker compose down` encerra e remove todos os containers desta etapa. Os dados do PostgreSQL e SeaweedFS são perdidos — isso é intencional. A partir da Etapa 5 tudo roda no Kubernetes.
 
 ---
 
@@ -137,7 +164,7 @@ curl http://localhost:5000/v2/_catalog
 
 > 📖 **Leia:** [`docs/roteiro-observabilidade.md`](docs/roteiro-observabilidade.md) — 🔥 Prometheus, 📊 Grafana, 📡 ServiceMonitor
 
-**Isso precisa ser feito ANTES de deployar a app.**
+> 💡 **Esta é a configuração definitiva de observabilidade** — diferente da Etapa 2 (Docker Compose), aqui o Prometheus usa ServiceMonitor para descobrir a app automaticamente. Precisa ser instalado **antes** da app (Etapa 5) para que o ServiceMonitor seja processado corretamente.
 
 ```bash
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts

@@ -66,6 +66,8 @@ ls target/*.jar
 
 > 📖 **Leia:** [`docs/roteiro-docker.md`](docs/roteiro-docker.md) — 🐳 Dockerfile, Docker Compose
 
+> 💡 **Objetivo desta etapa:** Aprender Docker Compose — redes internas, volumes, depends_on, healthcheck. O Prometheus e Grafana aqui são apenas para ver o conceito de multi-container funcionando. **Tudo será descartado no final desta etapa** — a configuração definitiva de observabilidade acontece na Etapa 4 (Kubernetes).
+
 ```bash
 docker compose up --build -d
 docker compose ps
@@ -101,6 +103,8 @@ curl http://localhost:8080/api/produtos
 docker compose down
 ```
 
+> ⚠️ `docker compose down` encerra e remove todos os containers desta etapa. Os dados do PostgreSQL e SeaweedFS são perdidos — isso é intencional. A partir da Etapa 5 tudo roda no Kubernetes.
+
 ---
 
 ## Etapa 3: Build da imagem 🐳 Docker para ☸️ Kubernetes
@@ -117,6 +121,8 @@ curl http://localhost:5001/v2/_catalog
 ## Etapa 4: 🔥 Prometheus + 📊 Grafana no ☸️ Kubernetes
 
 > 📖 **Leia:** [`docs/roteiro-observabilidade.md`](docs/roteiro-observabilidade.md) — 🔥 Prometheus, 📊 Grafana, 📡 ServiceMonitor
+
+> 💡 **Esta é a configuração definitiva de observabilidade** — diferente da Etapa 2 (Docker Compose), aqui o Prometheus usa ServiceMonitor para descobrir a app automaticamente. Precisa ser instalado **antes** da app (Etapa 5) para que o ServiceMonitor seja processado corretamente.
 
 ```bash
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts

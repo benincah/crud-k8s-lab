@@ -33,7 +33,7 @@ Este projeto usa **SeaweedFS** como object storage local, compatível com a API 
 ```yaml
 minio:
   image: chrislusf/seaweedfs
-  command: server -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json -dir=/data -volume.port=8888
+  command: server -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json -dir=/data -volume.port=8888 -filer.port=8111
   ports:
     - "9000:9000"     # API S3 (aplicação usa esta)
     - "9333:9333"     # Master node
@@ -42,7 +42,7 @@ minio:
     - ./seaweedfs-s3.json:/etc/seaweedfs/s3.json
 ```
 
-> ⚠️ `-volume.port=8888` evita conflito com a porta 8080 da aplicação Spring Boot.
+> ⚠️ `-volume.port=8888` evita conflito com a porta 8080 da aplicação Spring Boot. `-filer.port=8111` evita conflito de porta gRPC interna entre o volume server e o filer (ambos usariam 18888 por padrão).
 
 O arquivo `seaweedfs-s3.json` define as credenciais de acesso:
 

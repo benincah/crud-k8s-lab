@@ -132,7 +132,7 @@ services:
   # ─── OBJECT STORAGE ─────────────────────────────────
   minio:
     image: chrislusf/seaweedfs
-    command: server -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json -dir=/data -volume.port=8888
+    command: server -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json -dir=/data -volume.port=8888 -filer.port=8111
     ports:
       - "9000:9000"             # API S3
       - "9333:9333"             # Master node
