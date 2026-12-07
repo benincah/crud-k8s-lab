@@ -100,7 +100,7 @@ crud-k8s-lab/
 |---------|-----|-------------|
 | 🍃 App (API) | http://app-a.local/api/produtos | - |
 | 🖥️ pgAdmin | http://pgadmin.local | admin@admin.com / admin |
-| 🪣 SeaweedFS (S3) | http://minio.local | minioadmin / minioadmin |
+| 🪣 SeaweedFS (S3) | http://minio-console.local | minioadmin / minioadmin |
 | 📈 Kibana (logs) | http://kibana.local | - |
 | 📊 Grafana (métricas) | http://localhost:3000 (port-forward) | admin / admin |
 | 🐄 Rancher | https://rancher.local | admin / (sua senha) |

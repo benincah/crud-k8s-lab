@@ -370,6 +370,7 @@ kubectl exec -it deploy/app-a -n crud-lab -- /bin/sh
 > ⚠️ Etapas 5 e 7 são alternativas. Remova antes de prosseguir:
 
 ```bash
+kubectl delete -f k8s/04-netpol.yaml
 kubectl delete -f k8s/02-app.yaml
 kubectl delete -f k8s/03-minio.yaml
 kubectl delete -f k8s/01-postgres.yaml
@@ -391,8 +392,19 @@ O chart Helm inclui **toda a infraestrutura**:
 - NetworkPolicies
 
 ```bash
+# Instala o chart localizado em ./helm/crud-app no cluster
+# "crud-lab" → nome da release (usado para referenciar nos comandos seguintes)
+# ./helm/crud-app → caminho do chart (pasta local, não repositório remoto)
+# -n crud-lab → instala no namespace "crud-lab"
+# --create-namespace → cria o namespace se não existir
 helm install crud-lab ./helm/crud-app -n crud-lab --create-namespace
+
+# Lista as releases instaladas no namespace crud-lab
+# Mostra nome, status, revisão e chart usado
 helm list -n crud-lab
+
+# Lista todos os recursos K8s criados pela release
+# Mostra Pods, Services, Deployments, Ingresses e seus status
 kubectl get all -n crud-lab
 ```
 
@@ -408,7 +420,7 @@ sudo sh -c 'cat >> /etc/hosts << EOF
 <IP-DO-WSL> app-b.local
 <IP-DO-WSL> app-c.local
 <IP-DO-WSL> pgadmin.local
-<IP-DO-WSL> minio.local
+<IP-DO-WSL> minio-console.local
 EOF'
 
 # No Windows (C:\Windows\System32\drivers\etc\hosts), adicionar:
@@ -417,24 +429,45 @@ EOF'
 
 ### Acessar serviços via Ingress
 
-| Serviço | URL | Credenciais |
-|---------|-----|-------------|
-| App-A (API) | http://app-a.local/api/produtos | - |
-| App-B (API) | http://app-b.local/api/produtos | - |
-| App-C (API) | http://app-c.local/api/produtos | - |
-| pgAdmin | http://pgadmin.local | admin@admin.com / admin |
-| SeaweedFS (S3) | http://minio.local | minioadmin / minioadmin |
+> 💡 No WSL, o IP `172.19.207.240` não é acessível diretamente pelo Windows (rede NAT do WSL2). Use port-forward para acessar pelo browser do Windows.
+
+```bash
+# Port-forwards para acesso pelo browser do Windows (localhost)
+kubectl port-forward -n crud-lab svc/pgadmin 5050:5050 &
+kubectl port-forward -n crud-lab svc/minio 9000:9000 &
+kubectl port-forward -n crud-lab svc/kibana 5601:5601 &
+kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80 &
+```
+
+| Serviço | URL via Ingress (WSL) | URL via Port-forward (Windows) | Credenciais |
+|---------|---------------------|-------------------------------|-------------|
+| App-A (API) | http://app-a.local/api/produtos | - | - |
+| App-B (API) | http://app-b.local/api/produtos | - | - |
+| App-C (API) | http://app-c.local/api/produtos | - | - |
+| pgAdmin | http://pgadmin.local | http://localhost:5050 | admin@admin.com / admin |
+| SeaweedFS (S3) | http://minio-console.local | http://localhost:9000 | minioadmin / minioadmin |
+| Kibana | http://kibana.local | http://localhost:5601 | - |
+| Grafana | http://\<IP-DO-WSL\>:30300 | http://localhost:3000 | admin / admin |
 
 ### Acessar serviços via port-forward (alternativa)
 
 ```bash
+# pgAdmin → http://localhost:5050
+# svc/pgadmin → nome do Service | 5050:5050 → porta_local:porta_do_service
 kubectl port-forward -n crud-lab svc/pgadmin 5050:5050 &
+
+# SeaweedFS S3 API → http://localhost:9000
 kubectl port-forward -n crud-lab svc/minio 9000:9000 &
+
+# Grafana → http://localhost:3000
+# O Service do Grafana expõe na porta 80 internamente — mapeamos para 3000 localmente
 kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80 &
+
+# Prometheus → http://localhost:9090
 kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 9090:9090 &
 ```
 
-> 💡 Port-forward morre ao fechar o terminal. Ingress é permanente.
+> 💡 Port-forward morre ao fechar o terminal. Ingress é permanente mas só acessível do WSL.
 
 ### Configurar pgAdmin
 
@@ -445,9 +478,20 @@ kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 909
 ### Comandos úteis
 
 ```bash
+# Aplica alterações feitas no values.yaml ou templates/ sem destruir e recriar tudo
+# Cria uma nova revisão — use "helm history" para ver o histórico
 helm upgrade crud-lab ./helm/crud-app -n crud-lab
+
+# Lista o histórico de revisões da release
+# útil para saber qual revisão estava funcionando antes de um upgrade quebrar algo
 helm history crud-lab -n crud-lab
+
+# Volta para uma revisão anterior (ex: revisão 1)
+# Use após um upgrade que quebrou algo
 helm rollback crud-lab 1 -n crud-lab
+
+# Remove TODOS os recursos criados pela release (Deployments, Services, Ingresses, etc.)
+# ⚠️ Dados do PostgreSQL e SeaweedFS são perdidos
 helm uninstall crud-lab -n crud-lab
 ```
 
@@ -779,7 +823,7 @@ helm upgrade crud-lab ./helm/crud-app -n crud-lab
 | App-B (API) | http://app-b.local/api/produtos | - | HTTP |
 | App-C (API) | http://app-c.local/api/produtos | - | HTTP |
 | pgAdmin | http://pgadmin.local | admin@admin.com / admin | HTTP |
-| SeaweedFS (S3) | http://minio.local | minioadmin / minioadmin | HTTP |
+| SeaweedFS (S3) | http://minio-console.local | minioadmin / minioadmin | HTTP |
 | Kibana (logs) | http://kibana.local | - | HTTP |
 | Grafana (métricas) | http://<IP-DO-WSL>:30300 | admin / admin | HTTP |
 | Rancher | https://rancher.local | admin / (sua senha) | HTTPS |

@@ -197,7 +197,7 @@ minio:
   enabled: true                    # Subir SeaweedFS junto com a app
   ingress:
     enabled: true
-    host: minio.local
+    host: minio-console.local
 
 pgadmin:
   enabled: true                    # Subir pgAdmin (cliente visual do banco)

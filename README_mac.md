@@ -262,6 +262,24 @@ curl http://app-a.local/api/produtos
 curl http://app-b.local/api/produtos
 curl http://app-c.local/api/produtos
 
+# Popula cada app com um produto diferente para validar o roteamento por hostname
+curl -X POST http://app-a.local/api/produtos \
+  -H "Content-Type: application/json" \
+  -d '{"nome":"Teclado","descricao":"Mecânico RGB","preco":299.90}'
+
+curl -X POST http://app-b.local/api/produtos \
+  -H "Content-Type: application/json" \
+  -d '{"nome":"Mouse","descricao":"Sem fio 1600dpi","preco":149.90}'
+
+curl -X POST http://app-c.local/api/produtos \
+  -H "Content-Type: application/json" \
+  -d '{"nome":"Monitor","descricao":"27 polegadas 144Hz","preco":1299.90}'
+
+# Lista os produtos de cada app
+curl http://app-a.local/api/produtos
+curl http://app-b.local/api/produtos
+curl http://app-c.local/api/produtos
+
 # Abre um shell interativo dentro do pod app-a para testar NetworkPolicy
 # exec → executa comando dentro do pod
 # -it → modo interativo com terminal
@@ -279,6 +297,9 @@ kubectl exec -it deploy/app-a -n crud-lab -- /bin/sh
 ## Etapa 6: Remover deploy manual antes do ⎈ Helm
 
 ```bash
+# Remova as NetworkPolicies primeiro — o delete do postgres apaga o namespace
+# e as policies somem junto antes de serem removidas individualmente
+kubectl delete -f k8s/04-netpol.yaml
 kubectl delete -f k8s/02-app.yaml
 kubectl delete -f k8s/03-minio.yaml
 kubectl delete -f k8s/01-postgres.yaml
@@ -301,12 +322,21 @@ O chart Helm inclui **toda a infraestrutura** da aplicação:
 Cada componente tem um template próprio em `helm/crud-app/templates/` e pode ser habilitado/desabilitado via `values.yaml`.
 
 ```bash
-# Instalar
+# Instala o chart localizado em ./helm/crud-app no cluster
+# "crud-lab" → nome da release (usado para referenciar nos comandos seguintes)
+# ./helm/crud-app → caminho do chart (pasta local, não repositório remoto)
+# -n crud-lab → instala no namespace "crud-lab"
+# --create-namespace → cria o namespace se não existir
 # ⚠️ Mac: antes de instalar, ajuste o values.yaml para porta 5001 e ingressClassName nginx:
 # sed -i '' 's|localhost:5000/crud-k8s-lab|localhost:5001/crud-k8s-lab|g' helm/crud-app/values.yaml
 # sed -i '' 's|className: traefik|className: nginx|g' helm/crud-app/values.yaml
 helm install crud-lab ./helm/crud-app -n crud-lab --create-namespace
+
+# Lista as releases instaladas no namespace crud-lab
+# Mostra nome, status, revisão e chart usado
 helm list -n crud-lab
+
+# Lista todos os recursos K8s criados pela release
 kubectl get all -n crud-lab
 ```
 
@@ -320,7 +350,7 @@ sudo sh -c 'cat >> /etc/hosts << EOF
 127.0.0.1 app-b.local
 127.0.0.1 app-c.local
 127.0.0.1 pgadmin.local
-127.0.0.1 minio.local
+127.0.0.1 minio-console.local
 EOF'
 ```
 
@@ -334,7 +364,7 @@ Acesso permanente — funciona enquanto os pods estiverem rodando, sem precisar 
 | App-B (API) | http://app-b.local/api/produtos | - |
 | App-C (API) | http://app-c.local/api/produtos | - |
 | pgAdmin | http://pgadmin.local | admin@admin.com / admin |
-| SeaweedFS (S3) | http://minio.local | minioadmin / minioadmin |
+| SeaweedFS (S3) | http://minio-console.local | minioadmin / minioadmin |
 
 ### Acessar serviços via port-forward (alternativa)
 
@@ -372,16 +402,18 @@ kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 909
 > ⚠️ Não execute tudo de uma vez — são comandos para usar conforme necessidade.
 
 ```bash
-# Atualizar após mudar values.yaml ou templates
+# Aplica alterações feitas no values.yaml ou templates/ sem destruir e recriar tudo
 helm upgrade crud-lab ./helm/crud-app -n crud-lab
 
-# Ver histórico de releases
+# Lista o histórico de revisões da release
+# útil para saber qual revisão estava funcionando antes de um upgrade quebrar algo
 helm history crud-lab -n crud-lab
 
-# Rollback para versão anterior (se algo der errado após upgrade)
+# Volta para uma revisão anterior (ex: revisão 1)
 helm rollback crud-lab 1 -n crud-lab
 
-# Remover tudo (só quando quiser destruir o ambiente)
+# Remove TODOS os recursos criados pela release
+# ⚠️ Dados do PostgreSQL e SeaweedFS são perdidos
 helm uninstall crud-lab -n crud-lab
 ```
 

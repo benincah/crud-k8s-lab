@@ -2,8 +2,8 @@
 # -------------------------------------------------------------
 # NetworkPolicy para {{ .Release.Name }}
 # Protege postgres e minio: aceitam tráfego apenas da app desta release.
-# Nota: as políticas entre app-a/b/c só se aplicam na etapa 5 (YAMLs puros),
-# onde as 3 instâncias sobem no mesmo namespace com labels distintas.
+# O Traefik roda no namespace kube-system — sem o namespaceSelector abaixo
+# ele é bloqueado e o Ingress retorna Bad Gateway.
 # -------------------------------------------------------------
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -36,4 +36,8 @@ spec:
         - podSelector:
             matchLabels:
               app: {{ .Release.Name }}-app
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
 {{- end }}
