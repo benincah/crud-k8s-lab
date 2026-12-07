@@ -499,13 +499,17 @@ helm uninstall crud-lab -n crud-lab
 
 Agora que a app está rodando com o ServiceMonitor ativo, o Grafana pode mostrar métricas da JVM.
 
-1. Acesse Grafana (http://<IP-DO-WSL>:30300)
-2. **Dashboards > New > Import** → ID `4701` → **Load** → selecione `Prometheus` → **Import**
-3. Corrigir datasource via API (necessário para os dropdowns funcionarem):
+1. Certifique-se que o port-forward do Grafana está ativo:
    ```bash
-   DASH_UID=$(curl -s -u admin:admin http://<IP-DO-WSL>:30300/api/search | \
+   kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80 &
+   ```
+2. Acesse http://localhost:3000 (admin / admin)
+3. **Dashboards > New > Import** → ID `4701` → **Load** → selecione `Prometheus` → **Import**
+4. Corrigir datasource via API (necessário para os dropdowns funcionarem):
+   ```bash
+   DASH_UID=$(curl -s -u admin:admin http://localhost:3000/api/search | \
      python3 -c "import json,sys;[print(d['uid']) for d in json.load(sys.stdin) if 'JVM' in d.get('title','')]" | head -1)
-   curl -s -u admin:admin http://<IP-DO-WSL>:30300/api/dashboards/uid/$DASH_UID | \
+   curl -s -u admin:admin http://localhost:3000/api/dashboards/uid/$DASH_UID | \
      python3 -c "
    import json,sys
    data=json.load(sys.stdin)
@@ -514,13 +518,18 @@ Agora que a app está rodando com o ServiceMonitor ativo, o Grafana pode mostrar
    dash=json.loads(s); dash['id']=None
    print(json.dumps({'dashboard':dash,'overwrite':True}))" | \
      curl -s -u admin:admin -X POST -H 'Content-Type: application/json' \
-       -d @- http://<IP-DO-WSL>:30300/api/dashboards/db
+       -d @- http://localhost:3000/api/dashboards/db
    ```
-4. Gere tráfego para popular o dashboard:
+5. Gere tráfego para popular o dashboard:
    ```bash
    for i in $(seq 1 10); do curl -s http://app-a.local/api/produtos > /dev/null; done
    ```
-5. Selecione nos dropdowns: **Application** = `crud-k8s-lab`, **Instance** = qualquer IP
+6. Descubra a URL exata do dashboard gerado:
+   ```bash
+   curl -s -u admin:admin http://localhost:3000/api/search | \
+     python3 -c "import json,sys;[print('http://localhost:3000'+d['url']) for d in json.load(sys.stdin) if 'JVM' in d.get('title','')]"
+   ```
+7. Acesse a URL retornada e selecione nos dropdowns: **Application** = `crud-lab-app`, **Instance** = qualquer IP
 
 > ⚠️ Alguns painéis (uptime, start time) podem aparecer N/A — é uma limitação conhecida do dashboard 4701 com o Micrometer moderno, não um erro da sua configuração. Métricas de memória, CPU, threads e HTTP requests funcionam normalmente.
 
@@ -825,5 +834,5 @@ helm upgrade crud-lab ./helm/crud-app -n crud-lab
 | pgAdmin | http://pgadmin.local | admin@admin.com / admin | HTTP |
 | SeaweedFS (S3) | http://minio-console.local | minioadmin / minioadmin | HTTP |
 | Kibana (logs) | http://kibana.local | - | HTTP |
-| Grafana (métricas) | http://<IP-DO-WSL>:30300 | admin / admin | HTTP |
+| Grafana (métricas) | http://localhost:3000 (port-forward) | admin / admin | HTTP |
 | Rancher | https://rancher.local | admin / (sua senha) | HTTPS |
