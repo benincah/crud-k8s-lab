@@ -20,6 +20,9 @@ spec:
         - podSelector:
             matchLabels:
               app: {{ .Release.Name }}-app
+        - podSelector:
+            matchLabels:
+              app: pgadmin
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
