@@ -126,6 +126,8 @@ Um **ServiceMonitor** é um recurso customizado (CRD) do Prometheus Operator. El
 
 ### Exemplo do projeto:
 
+O projeto tem 3 apps, cada uma com seu próprio ServiceMonitor:
+
 ```yaml
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
@@ -140,33 +142,72 @@ spec:
       app: app-a                 # ← Encontra o Service com esta label
   namespaceSelector:
     matchNames:
-      - crud-lab                 # ← Em qual namespace procurar
+      - crud-lab
   endpoints:
     - port: http                 # ← Nome da porta no Service (não o número!)
-      path: /actuator/prometheus # ← Path das métricas
-      interval: 15s              # ← A cada 15s faz scrape
+      path: /actuator/prometheus
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: app-b
+  namespace: crud-lab
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: app-b
+  namespaceSelector:
+    matchNames:
+      - crud-lab
+  endpoints:
+    - port: http
+      path: /actuator/prometheus
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: app-c
+  namespace: crud-lab
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: app-c
+  namespaceSelector:
+    matchNames:
+      - crud-lab
+  endpoints:
+    - port: http
+      path: /actuator/prometheus
+      interval: 15s
 ```
 
 ### Fluxo de descoberta:
 
 ```
-ServiceMonitor (label: release=monitoring)
-    │
-    │ selector: app=app-a
-    ▼
-Service (name: app-a, label: app=app-a, port name: "http")
-    │
-    │ selector: app=app-a
-    ▼
-Pods (app-a, app-b, app-c, porta 8080)
-    │
-    ▼
-/actuator/prometheus → métricas coletadas!
+ServiceMonitor app-a (label: release=monitoring)    ServiceMonitor app-b    ServiceMonitor app-c
+    │ selector: app=app-a                               │ selector: app=app-b    │ selector: app=app-c
+    ▼                                                   ▼                        ▼
+Service app-a (label: app=app-a, port: "http")      Service app-b           Service app-c
+    │ selector: app=app-a                               │ selector: app=app-b    │ selector: app=app-c
+    ▼                                                   ▼                        ▼
+Pods app-a (:8080)                                  Pods app-b (:8080)      Pods app-c (:8080)
+    │                                                   │                        │
+    └───────────────────────────────────────────────────┴────────────────────────┘
+                                                        ▼
+                                          GET /actuator/prometheus a cada 15s
 ```
 
 ---
 
 ## 4.2. Label `release: monitoring` — Por que é obrigatória?
+
+> ⚠️ **Este tópico é exclusivo do Kubernetes (Etapa 4+ do _wsl ou _mac).** Requer o `kube-prometheus-stack` instalado no cluster.
 
 O Prometheus não processa **qualquer** ServiceMonitor. Ele filtra por labels.
 
@@ -196,25 +237,32 @@ kubectl get prometheus -n monitoring -o jsonpath='{.items[0].spec.serviceMonitor
 
 ## 4.3. namespaceSelector — Permissão entre namespaces
 
+> ⚠️ **Este tópico é exclusivo do Kubernetes (Etapa 4+).** Os comandos `kubectl` abaixo requerem o `kube-prometheus-stack` instalado no cluster. No Docker Compose (Etapa 2) não existe esse conceito — o Prometheus acessa a app diretamente via `prometheus.yml`.
+
 ### O problema
 
 O Prometheus roda no namespace `monitoring`. A app roda no namespace `crud-lab`. Por padrão, recursos de um namespace não enxergam recursos de outro.
 
 ### Como o Prometheus resolve
 
-O Prometheus Operator tem uma configuração chamada `serviceMonitorNamespaceSelector`:
+O Prometheus Operator tem uma configuração chamada `serviceMonitorNamespaceSelector` que controla quais namespaces ele vasculha em busca de ServiceMonitors.
+
+Para ver o valor configurado no seu cluster:
 
 ```bash
 kubectl get prometheus -n monitoring -o jsonpath='{.items[0].spec.serviceMonitorNamespaceSelector}'
+# Resultado esperado no kube-prometheus-stack: {}
 ```
 
-| Valor | Significado |
-|-------|-------------|
-| `{}` | Monitora ServiceMonitors de **todos** os namespaces ✅ |
-| `{"matchLabels":{"monitoring":"enabled"}}` | Só namespaces com a label específica |
-| (campo ausente) | Só monitora o próprio namespace (`monitoring`) |
+O que cada valor significa:
 
-O `kube-prometheus-stack` por padrão usa `{}` (todos os namespaces), então nosso ServiceMonitor no namespace `crud-lab` é detectado sem config extra.
+| Valor retornado | Comportamento |
+|-----------------|---------------|
+| `{}` | Busca ServiceMonitors em **todos** os namespaces ✅ |
+| `{"matchLabels":{"monitoring":"enabled"}}` | Só namespaces que tiverem a label `monitoring=enabled` |
+| (campo não existe no JSON) | Só monitora o próprio namespace (`monitoring`) |
+
+O `kube-prometheus-stack` por padrão retorna `{}`, então nosso ServiceMonitor no namespace `crud-lab` é detectado sem config extra.
 
 ### Se estivesse bloqueado
 

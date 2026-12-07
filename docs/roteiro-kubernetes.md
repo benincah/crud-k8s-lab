@@ -254,6 +254,35 @@ spec:
                   number: 9000
 ```
 
+### Como o roteamento funciona com mesmo IP e aliases diferentes
+
+Quando você mapeia múltiplos aliases para o mesmo IP no `/etc/hosts`:
+
+```
+<IP-DO-WSL> app-a.local
+<IP-DO-WSL> app-b.local
+<IP-DO-WSL> app-c.local
+```
+
+O roteamento **não acontece pelo IP** — acontece pelo **HTTP Host header**.
+
+Ao fazer `curl http://app-a.local/api/produtos`, o curl envia:
+
+```
+GET /api/produtos HTTP/1.1
+Host: app-a.local        ← o Ingress Controller lê isso
+```
+
+O Ingress Controller recebe todas as requisições no mesmo IP:80, lê o `Host` header e roteia para o Service correto. É o mesmo princípio do **virtual hosting** em servidores web tradicionais.
+
+```
+curl http://app-a.local  →  DNS resolve para <IP-DO-WSL>
+                         →  Ingress Controller recebe no :80
+                         →  lê Host: app-a.local
+                         →  roteia para Service app-a
+                         →  chega no Pod correto
+```
+
 **Pré-requisito:** Precisa de um Ingress Controller instalado (K3s já vem com Traefik).
 
 **Comandos úteis:**

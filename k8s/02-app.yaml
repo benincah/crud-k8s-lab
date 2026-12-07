@@ -244,6 +244,23 @@ spec:
     - port: 80
       targetPort: 8080
 ---
+# =============================================================
+# INGRESS — roteamento por HTTP Host header
+#
+# Todos os aliases apontam para o mesmo IP no /etc/hosts:
+#   <IP-DO-WSL> app-a.local
+#   <IP-DO-WSL> app-b.local
+#   <IP-DO-WSL> app-c.local
+#
+# O roteamento NAO acontece pelo IP — acontece pelo Host header.
+# Quando voce faz: curl http://app-a.local/api/produtos
+# O curl envia:    GET /api/produtos HTTP/1.1
+#                  Host: app-a.local   <-- o Ingress Controller le isso
+#
+# O Ingress Controller recebe tudo no mesmo IP:80, le o Host header
+# e direciona para o Service correto. Mesmo principio do virtual
+# hosting em servidores web tradicionais (Apache/NGINX).
+# =============================================================
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -252,7 +269,7 @@ metadata:
 spec:
   ingressClassName: nginx
   rules:
-    - host: app-a.local
+    - host: app-a.local          # Host: app-a.local → Service app-a
       http:
         paths:
           - path: /
@@ -262,7 +279,7 @@ spec:
                 name: app-a
                 port:
                   number: 80
-    - host: app-b.local
+    - host: app-b.local          # Host: app-b.local → Service app-b
       http:
         paths:
           - path: /
@@ -272,7 +289,7 @@ spec:
                 name: app-b
                 port:
                   number: 80
-    - host: app-c.local
+    - host: app-c.local          # Host: app-c.local → Service app-c
       http:
         paths:
           - path: /

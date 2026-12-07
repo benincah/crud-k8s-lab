@@ -9,6 +9,114 @@
 
 ---
 
+## 1.1. O que é um Chart?
+
+Um **chart** é o "pacote" do Helm — um diretório com uma estrutura específica que contém tudo que o Helm precisa para criar recursos no Kubernetes.
+
+Pense assim:
+
+| Analogia | Equivalente Helm |
+|----------|------------------|
+| Pacote `.deb` / `.rpm` | Chart |
+| `apt install nginx` | `helm install meu-nginx stable/nginx` |
+| `dpkg -l` (listar instalados) | `helm list` |
+| `apt remove nginx` | `helm uninstall meu-nginx` |
+
+Um chart é composto por:
+- **`Chart.yaml`** — metadados (nome, versão)
+- **`values.yaml`** — parâmetros configuráveis com valores padrão
+- **`templates/`** — os YAMLs do Kubernetes com variáveis `{{ }}` no lugar de valores fixos
+
+Quando você executa `helm install`, o Helm combina os templates com os values e envia os YAMLs finais para o Kubernetes.
+
+```
+values.yaml  +  templates/*.yaml  =  YAMLs finais  →  kubectl apply (feito pelo Helm)
+```
+
+### Tipos de chart:
+
+| Tipo | Descrição | Exemplo no projeto |
+|------|-----------|--------------------|
+| **Chart próprio** | Você cria e mantém | `helm/crud-app/` |
+| **Chart de terceiros** | Criado pela comunidade, instalado via repositório | `kube-prometheus-stack` (Etapa 4) |
+
+---
+
+## 1.2. O que é uma Release?
+
+Uma **release** é uma instância instalada de um chart no cluster. Cada vez que você executa `helm install`, uma nova release é criada.
+
+```bash
+helm install crud-lab ./helm/crud-app -n crud-lab
+#            ^^^^^^^^  ^^^^^^^^^^^^^  
+#            release   chart
+```
+
+- `crud-lab` → nome da **release** (você escolhe)
+- `./helm/crud-app` → o **chart** (o pacote)
+
+O nome da release é importante porque:
+- É usado para referenciar nos comandos seguintes: `helm upgrade crud-lab ...`, `helm uninstall crud-lab ...`
+- É injetado nos templates via `{{ .Release.Name }}` — por isso recursos criados pelo chart se chamam `crud-lab-app`, `crud-lab-postgres`, etc.
+- Você pode instalar o **mesmo chart** com **nomes de release diferentes** e ter dois ambientes paralelos no mesmo cluster
+
+> 💡 **Release name ≠ Chart name.** No projeto: chart = `crud-app` (pasta `helm/crud-app/`), release = `crud-lab` (nome dado no `helm install`). São coisas diferentes.
+
+---
+
+## 1.3. O que é uma Revisão?
+
+Cada vez que você instala ou atualiza uma release, o Helm cria uma nova **revisão** — um snapshot do estado daquela release naquele momento.
+
+```bash
+helm history crud-lab -n crud-lab
+# REVISION  STATUS     DESCRIPTION
+# 1         superseded install complete       ← helm install
+# 2         superseded upgrade complete       ← helm upgrade (mudou replicaCount)
+# 3         deployed   upgrade complete       ← helm upgrade (mudou imagem)
+```
+
+Revisões são a base do rollback — se a revisão 3 quebrou algo, você volta para a 2:
+
+```bash
+helm rollback crud-lab 2 -n crud-lab
+```
+
+---
+
+## 1.4. O que é um Repositório?
+
+Um **repositório Helm** é um servidor HTTP que hospeda e indexa charts prontos para download — equivalente ao apt repository do Linux.
+
+```bash
+# Adiciona o repositório (registra a URL localmente)
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+
+# Atualiza o índice local de charts disponíveis nesse repositório
+helm repo update
+
+# Busca charts pelo nome
+helm search repo prometheus
+
+# Instala um chart do repositório
+helm install monitoring prometheus-community/kube-prometheus-stack
+#                         ^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^
+#                         nome do repositório   nome do chart
+```
+
+Repositórios conhecidos:
+
+| Repositório | URL | Charts notáveis |
+|-------------|-----|-----------------|
+| `prometheus-community` | prometheus-community.github.io/helm-charts | kube-prometheus-stack |
+| `ingress-nginx` | kubernetes.github.io/ingress-nginx | ingress-nginx |
+| `rancher-stable` | releases.rancher.com/server-charts/stable | rancher |
+| `jetstack` | charts.jetstack.io | cert-manager |
+
+> 💡 Charts de terceiros ficam no repositório remoto. Charts próprios ficam no seu sistema de arquivos local (ex: `./helm/crud-app`) — por isso o caminho começa com `./`.
+
+---
+
 ## 2. Estrutura de um Helm Chart
 
 ```

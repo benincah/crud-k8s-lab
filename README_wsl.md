@@ -57,6 +57,27 @@ mvn -version
 
 > 💡 O K3s já inclui o Ingress Controller (Traefik). Não precisa instalar separado.
 
+> 🏢 **Rede corporativa (proxy com TLS próprio):** O containerd do K3s não herda os certificados do proxy configurados no Docker. Execute isso antes de qualquer `helm install`:
+> ```bash
+> sudo mkdir -p /etc/rancher/k3s
+> sudo tee /etc/rancher/k3s/registries.yaml << 'EOF'
+> configs:
+>   "quay.io":
+>     tls:
+>       insecure_skip_verify: true
+>   "ghcr.io":
+>     tls:
+>       insecure_skip_verify: true
+>   "registry.k8s.io":
+>     tls:
+>       insecure_skip_verify: true
+>   "docker.io":
+>     tls:
+>       insecure_skip_verify: true
+> EOF
+> sudo systemctl restart k3s
+> ```
+
 ---
 
 ## Etapa 1: Entender e buildar a aplicação
@@ -151,10 +172,25 @@ docker compose down
 
 ## Etapa 3: Build da imagem 🐳 Docker para ☸️ Kubernetes
 
+> 📖 **Leia:** [`docs/roteiro-docker.md`](docs/roteiro-docker.md) — 🐳 Dockerfile multi-stage
+
 ```bash
+# Constrói a imagem a partir do Dockerfile (multi-stage: compila o .jar e monta a imagem final)
+# -t crud-k8s-lab:latest → dá um nome local à imagem (para uso no seu ambiente)
+# . → usa o Dockerfile na pasta atual
 docker build -t crud-k8s-lab:latest .
+
+# Cria um segundo nome para a MESMA imagem — nenhuma cópia é feita
+# O prefixo "localhost:5000" não é apenas nome: o docker push usa ele para saber PARA ONDE enviar
+# Sem esse prefixo, o push não saberia qual registry usar
 docker tag crud-k8s-lab:latest localhost:5000/crud-k8s-lab:latest
+
+# Envia a imagem para o registry local (identificado pelo prefixo localhost:5000)
+# A partir daqui o K3s consegue puxar a imagem via localhost:5000
 docker push localhost:5000/crud-k8s-lab:latest
+
+# Confirma que a imagem chegou no registry
+# Deve retornar: {"repositories":["crud-k8s-lab"]}
 curl http://localhost:5000/v2/_catalog
 ```
 
@@ -166,53 +202,59 @@ curl http://localhost:5000/v2/_catalog
 
 > 💡 **Esta é a configuração definitiva de observabilidade** — diferente da Etapa 2 (Docker Compose), aqui o Prometheus usa ServiceMonitor para descobrir a app automaticamente. Precisa ser instalado **antes** da app (Etapa 5) para que o ServiceMonitor seja processado corretamente.
 
+> ℹ️ **Relação com a Etapa 2:**
+> - Se você executou `docker compose down` ao final da Etapa 2, não há conflito — nenhuma porta estará ocupada.
+> - O Grafana e o Prometheus do K8s usam as **mesmas portas** (3000 e 9090), mas agora acessados via `port-forward` (túneo temporário) ou NodePort — não mais diretamente pelo Docker.
+> - O Grafana no WSL **muda de endereço**: deixa de ser `http://localhost:3000` e passa a ser `http://<IP-DO-WSL>:30300` (NodePort). Bookmarks e comandos antigos com `localhost:3000` para o Grafana não funcionam mais.
+> - Os demais serviços (app, pgAdmin, SeaweedFS) ainda não existem no K8s — só sobem na Etapa 5.
+
 ```bash
+# Registra o repositório Helm da comunidade Prometheus no seu Helm local
+# "prometheus-community" é o apelido local; a URL é o repositório oficial
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+
+# Atualiza o índice de charts disponíveis (como apt update)
+# Garante que você vai instalar a versão mais recente do chart
 helm repo update
 
+# Instala o chart kube-prometheus-stack no cluster
+# "monitoring" → nome da release (usado para referenciar depois: helm upgrade monitoring ...)
+# "prometheus-community/kube-prometheus-stack" → chart a instalar (repositório/nome)
+# -n monitoring → instala no namespace "monitoring"
+# --create-namespace → cria o namespace se não existir
+# --set grafana.adminPassword=admin → define a senha do Grafana (sobrescreve o valor padrão do chart)
+# --set grafana.service.type=NodePort → expõe o Grafana via NodePort (acessível pelo IP do WSL sem port-forward)
+# --set grafana.service.nodePort=30300 → fixa a porta NodePort em 30300 (evita porta aleatória)
 helm install monitoring prometheus-community/kube-prometheus-stack \
   -n monitoring --create-namespace \
   --set grafana.adminPassword=admin \
   --set grafana.service.type=NodePort \
   --set grafana.service.nodePort=30300
 
+# Verifica se todos os pods do stack subiram corretamente
+# Aguarde todos mostrarem STATUS = Running antes de prosseguir
 kubectl get pods -n monitoring
 ```
 
 ### Acessar Grafana e Prometheus
 
 ```bash
-# Descobrir IP do WSL
+# Descobrir IP do WSL (necessário para acessar o Grafana via NodePort)
+# O WSL tem um IP próprio na rede interna do Windows — não é localhost
 hostname -I | awk '{print $1}'
 
 # Grafana → http://<IP-DO-WSL>:30300 (admin/admin)
-# Prometheus → port-forward:
+# Acessível diretamente pelo NodePort — não precisa de port-forward
+
+# Prometheus não usa NodePort — acesso via port-forward (túneo temporário)
+# -n monitoring → namespace onde o Prometheus está rodando
+# svc/monitoring-kube-prometheus-prometheus → nome do Service criado pelo chart
+# 9090:9090 → porta_local:porta_do_service (ambas 9090 neste caso)
+# & → roda em background, liberando o terminal
 kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 9090:9090 &
 ```
 
-### Configurar dashboard JVM
-
-1. Acesse Grafana (http://<IP-DO-WSL>:30300)
-2. **Dashboards > Browse** (dezenas de dashboards prontos de K8s)
-3. **New > Import** → ID `4701` → **Load** → selecione `Prometheus` → **Import**
-4. Corrigir datasource via API:
-   ```bash
-   DASH_UID=$(curl -s -u admin:admin http://<IP-DO-WSL>:30300/api/search | \
-     python3 -c "import json,sys;[print(d['uid']) for d in json.load(sys.stdin) if 'JVM' in d.get('title','')]" | head -1)
-   curl -s -u admin:admin http://<IP-DO-WSL>:30300/api/dashboards/uid/$DASH_UID | \
-     python3 -c "
-   import json,sys
-   data=json.load(sys.stdin)
-   dash=data['dashboard']
-   s=json.dumps(dash).replace('\${DS_PROMETHEUS}','prometheus')
-   dash=json.loads(s); dash['id']=None
-   print(json.dumps({'dashboard':dash,'overwrite':True}))" | \
-     curl -s -u admin:admin -X POST -H 'Content-Type: application/json' \
-       -d @- http://<IP-DO-WSL>:30300/api/dashboards/db
-   ```
-5. Selecione **Application** = `crud-k8s-lab`, **Instance** = qualquer IP
-
-> ⚠️ O dashboard JVM só mostra dados após o ServiceMonitor estar ativo (Etapa 7 com Helm cria automaticamente).
+> 💡 O Grafana já vem com dezenas de dashboards prontos de Kubernetes — explore em **Dashboards > Browse**. O dashboard JVM da sua app só terá dados após a Etapa 7 (quando o Helm sobe a app com o ServiceMonitor).
 
 ---
 
@@ -221,20 +263,41 @@ kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 909
 > 📖 **Leia:** [`docs/roteiro-kubernetes.md`](docs/roteiro-kubernetes.md) — ☸️ Pod, Deployment, Service, Ingress
 > e [`docs/roteiro-acesso-servicos.md`](docs/roteiro-acesso-servicos.md) — 🚦 Port-forward vs Ingress
 
+> ℹ️ **Relação com a Etapa 2:**
+> - **App:** deixa de ser `http://localhost:8080` e passa a ser `http://app-a.local`, `app-b.local`, `app-c.local` via Ingress — uma instância vira três, cada uma com seu próprio hostname.
+> - **pgAdmin e SeaweedFS:** os YAMLs desta etapa não incluem Ingress para eles — só ficam acessíveis via `port-forward` (Etapa 7 com Helm é que adiciona os Ingresses `pgadmin.local` e `minio.local`).
+> - **Portas:** nenhum conflito com a Etapa 2, pois o `docker compose down` já foi executado.
+
 ```bash
+# Cria todos os recursos definidos no arquivo YAML (Deployment + Service do PostgreSQL)
+# apply → cria se não existe, atualiza se já existe
 kubectl apply -f k8s/01-postgres.yaml
+
+# Cria os recursos do SeaweedFS (S3 compativel)
 kubectl apply -f k8s/03-minio.yaml
+
+# Cria os recursos da app (Deployment + Service + Ingress para app-a, app-b, app-c)
 kubectl apply -f k8s/02-app.yaml
+
+# Cria as NetworkPolicies (regras de tráfego entre pods)
 kubectl apply -f k8s/04-netpol.yaml
 
+# Lista todos os recursos criados no namespace crud-lab
+# Mostra Deployments, Pods, Services, Ingresses e seus status
 kubectl get all -n crud-lab
+
+# Acompanha os logs da app-a em tempo real
+# -l app=app-a → filtra pods pela label app=app-a
+# -f → segue o log (equivalente ao tail -f)
 kubectl logs -n crud-lab -l app=app-a -f
 
-# Configurar /etc/hosts para Ingress
-# Descobrir IP do WSL:
+# Configura /etc/hosts para que os hostnames do Ingress funcionem
+# O Ingress roteia por hostname — sem essa entrada o browser não sabe para onde ir
+# Descobrir IP do WSL (o Traefik escuta neste IP):
 hostname -I | awk '{print $1}'
 
-# Adicionar ao /etc/hosts (WSL)
+# Adiciona os hostnames apontando para o IP do WSL
+# >> /etc/hosts → acrescenta ao final do arquivo (não sobrescreve)
 sudo sh -c 'echo "<IP-DO-WSL> app-a.local" >> /etc/hosts'
 sudo sh -c 'echo "<IP-DO-WSL> app-b.local" >> /etc/hosts'
 sudo sh -c 'echo "<IP-DO-WSL> app-c.local" >> /etc/hosts'
@@ -242,16 +305,21 @@ sudo sh -c 'echo "<IP-DO-WSL> app-c.local" >> /etc/hosts'
 # No Windows: C:\Windows\System32\drivers\etc\hosts
 # Adicionar: <IP-DO-WSL> app-a.local app-b.local app-c.local
 
-# Testar
+# Testa se a app responde via Ingress
 curl http://app-a.local/api/produtos
 curl http://app-b.local/api/produtos
 curl http://app-c.local/api/produtos
 
-# Testar NetworkPolicy (conectividade entre apps)
+# Abre um shell interativo dentro do pod app-a para testar NetworkPolicy
+# exec → executa comando dentro do pod
+# -it → modo interativo com terminal
+# deploy/app-a → alvo é o Deployment (K8s escolhe qual pod usar)
+# -n crud-lab → namespace
+# -- /bin/sh → comando a executar dentro do pod
 kubectl exec -it deploy/app-a -n crud-lab -- /bin/sh
 # Dentro do pod:
-# curl --max-time 5 http://app-b/api/produtos   # ✅ deve funcionar
-# curl --max-time 5 http://app-c/api/produtos   # ❌ deve ser bloqueado
+# curl --max-time 5 http://app-b/api/produtos   # ✅ deve funcionar (NetworkPolicy permite)
+# curl --max-time 5 http://app-c/api/produtos   # ❌ deve ser bloqueado (NetworkPolicy nega)
 ```
 
 ---
@@ -341,6 +409,35 @@ helm history crud-lab -n crud-lab
 helm rollback crud-lab 1 -n crud-lab
 helm uninstall crud-lab -n crud-lab
 ```
+
+### Dashboard JVM no Grafana
+
+Agora que a app está rodando com o ServiceMonitor ativo, o Grafana pode mostrar métricas da JVM.
+
+1. Acesse Grafana (http://<IP-DO-WSL>:30300)
+2. **Dashboards > New > Import** → ID `4701` → **Load** → selecione `Prometheus` → **Import**
+3. Corrigir datasource via API (necessário para os dropdowns funcionarem):
+   ```bash
+   DASH_UID=$(curl -s -u admin:admin http://<IP-DO-WSL>:30300/api/search | \
+     python3 -c "import json,sys;[print(d['uid']) for d in json.load(sys.stdin) if 'JVM' in d.get('title','')]" | head -1)
+   curl -s -u admin:admin http://<IP-DO-WSL>:30300/api/dashboards/uid/$DASH_UID | \
+     python3 -c "
+   import json,sys
+   data=json.load(sys.stdin)
+   dash=data['dashboard']
+   s=json.dumps(dash).replace('\${DS_PROMETHEUS}','prometheus')
+   dash=json.loads(s); dash['id']=None
+   print(json.dumps({'dashboard':dash,'overwrite':True}))" | \
+     curl -s -u admin:admin -X POST -H 'Content-Type: application/json' \
+       -d @- http://<IP-DO-WSL>:30300/api/dashboards/db
+   ```
+4. Gere tráfego para popular o dashboard:
+   ```bash
+   for i in $(seq 1 10); do curl -s http://app-a.local/api/produtos > /dev/null; done
+   ```
+5. Selecione nos dropdowns: **Application** = `crud-k8s-lab`, **Instance** = qualquer IP
+
+> ⚠️ Alguns painéis (uptime, start time) podem aparecer N/A — é uma limitação conhecida do dashboard 4701 com o Micrometer moderno, não um erro da sua configuração. Métricas de memória, CPU, threads e HTTP requests funcionam normalmente.
 
 ---
 
