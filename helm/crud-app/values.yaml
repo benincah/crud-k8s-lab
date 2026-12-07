@@ -3,7 +3,7 @@ replicaCount: 1
 appName: app-a  # Identificador da instância: app-a | app-b | app-c
 
 image:
-  repository: localhost:5001/crud-k8s-lab
+  repository: localhost:5000/crud-k8s-lab  # WSL: 5000 | Mac: mude para 5001 (AirPlay ocupa a 5000)
   tag: latest
   pullPolicy: Always
 
@@ -14,6 +14,7 @@ service:
 ingress:
   enabled: true
   host: app-a.local
+  className: traefik  # WSL/K3s: traefik | Mac/Docker Desktop: nginx
 
 app:
   db:

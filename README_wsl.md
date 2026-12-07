@@ -269,6 +269,29 @@ kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 909
 > - **Portas:** nenhum conflito com a Etapa 2, pois o `docker compose down` já foi executado.
 
 ```bash
+# Pré-requisito: configurar o containerd do K3s para aceitar o registry local HTTP
+# O K3s usa containerd como runtime — ele NÃO herda a config do Docker.
+# Sem isso, os pods entram em ImagePullBackOff ao tentar puxar localhost:5000
+sudo mkdir -p /etc/rancher/k3s
+sudo tee /etc/rancher/k3s/registries.yaml << 'EOF'
+mirrors:
+  "localhost:5000":
+    endpoint:
+      - "http://localhost:5000"
+EOF
+sudo systemctl restart k3s
+
+# Aguardar o K3s voltar (~20s) e confirmar
+kubectl get nodes
+# esperado: STATUS = Ready
+
+# Confirmar que a imagem está no registry antes de aplicar os YAMLs
+# Se retornar {} ou não tiver "crud-k8s-lab", refaça o push:
+#   docker tag crud-k8s-lab:latest localhost:5000/crud-k8s-lab:latest
+#   docker push localhost:5000/crud-k8s-lab:latest
+curl http://localhost:5000/v2/_catalog
+# esperado: {"repositories":["crud-k8s-lab"]}
+
 # Cria todos os recursos definidos no arquivo YAML (Deployment + Service do PostgreSQL)
 # apply → cria se não existe, atualiza se já existe
 kubectl apply -f k8s/01-postgres.yaml
@@ -306,6 +329,24 @@ sudo sh -c 'echo "<IP-DO-WSL> app-c.local" >> /etc/hosts'
 # Adicionar: <IP-DO-WSL> app-a.local app-b.local app-c.local
 
 # Testa se a app responde via Ingress
+curl http://app-a.local/api/produtos
+curl http://app-b.local/api/produtos
+curl http://app-c.local/api/produtos
+
+# Popula cada app com um produto diferente para validar o roteamento por hostname
+curl -X POST http://app-a.local/api/produtos \
+  -H "Content-Type: application/json" \
+  -d '{"nome":"Teclado","descricao":"Mecânico RGB","preco":299.90}'
+
+curl -X POST http://app-b.local/api/produtos \
+  -H "Content-Type: application/json" \
+  -d '{"nome":"Mouse","descricao":"Sem fio 1600dpi","preco":149.90}'
+
+curl -X POST http://app-c.local/api/produtos \
+  -H "Content-Type: application/json" \
+  -d '{"nome":"Monitor","descricao":"27 polegadas 144Hz","preco":1299.90}'
+
+# Lista os produtos de cada app — cada uma tem seu próprio banco (mesmo PostgreSQL, schemas isolados por APP_NAME)
 curl http://app-a.local/api/produtos
 curl http://app-b.local/api/produtos
 curl http://app-c.local/api/produtos

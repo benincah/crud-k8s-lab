@@ -40,7 +40,7 @@ metadata:
 spec:
   containers:
     - name: app
-      image: localhost:5001/crud-k8s-lab:latest
+      image: localhost:5000/crud-k8s-lab:latest  # WSL: 5000 | Mac: 5001 (AirPlay ocupa a 5000)
       ports:
         - containerPort: 8080
 ```
@@ -81,7 +81,7 @@ spec:
     spec:
       containers:
         - name: app-a
-          image: localhost:5001/crud-k8s-lab:latest   # Imagem Docker
+          image: localhost:5000/crud-k8s-lab:latest   # Imagem Docker — WSL: 5000 | Mac: 5001
           ports:
             - containerPort: 8080                      # Porta do container
           env:                                         # Variáveis de ambiente
@@ -348,6 +348,15 @@ echo "cG9zdGdyZXM=" | base64 -d    # Resultado: postgres
 **Analogia:** Um firewall interno do cluster. Você define "apenas o APP-B pode chamar o APP-A".
 
 > **Pré-requisito:** O CNI (plugin de rede) do cluster precisa suportar NetworkPolicy. K3s usa Flannel por padrão, que **não suporta**. Use Calico ou troque para `--flannel-backend=none` + Calico. Docker Desktop suporta nativamente.
+
+> **Atenção com Ingress Controllers:** O Traefik (K3s) e o NGINX (Docker Desktop) rodam no namespace `kube-system`. Se você aplicar NetworkPolicy nas apps sem permitir tráfego desse namespace, o Ingress retorna `Bad Gateway`. Sempre inclua uma regra `namespaceSelector` para `kube-system`:
+> ```yaml
+> ingress:
+>   - from:
+>       - namespaceSelector:
+>           matchLabels:
+>             kubernetes.io/metadata.name: kube-system
+> ```
 
 ### Topologia deste lab
 

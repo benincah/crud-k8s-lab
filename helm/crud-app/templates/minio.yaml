@@ -70,7 +70,7 @@ kind: Ingress
 metadata:
   name: minio
 spec:
-  ingressClassName: nginx
+  ingressClassName: {{ .Values.ingress.className }}
   rules:
     - host: {{ .Values.minio.ingress.host }}
       http:

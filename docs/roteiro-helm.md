@@ -165,7 +165,7 @@ replicaCount: 1                    # Quantos pods da app
 appName: app-a                     # Identificador da instância (app-a | app-b | app-c)
 
 image:
-  repository: localhost:5001/crud-k8s-lab    # Imagem Docker
+  repository: localhost:5000/crud-k8s-lab    # Imagem Docker — WSL: 5000 | Mac: 5001 (AirPlay ocupa a 5000)
   tag: latest                                 # Tag da imagem
   pullPolicy: Always                          # Sempre puxa a imagem
 
@@ -524,7 +524,7 @@ spec:
   ...
     containers:
       - name: app
-        image: "localhost:5001/crud-k8s-lab:latest"   # ← .Values.image.*
+        image: "localhost:5000/crud-k8s-lab:latest"   # ← .Values.image.* — WSL: 5000 | Mac: 5001
 ```
 
 Se algo estiver errado, você vê aqui antes de aplicar no cluster.

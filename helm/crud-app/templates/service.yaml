@@ -18,7 +18,7 @@ kind: Ingress
 metadata:
   name: {{ .Release.Name }}-app
 spec:
-  ingressClassName: nginx
+  ingressClassName: {{ .Values.ingress.className }}
   rules:
     - host: {{ .Values.ingress.host }}
       http:

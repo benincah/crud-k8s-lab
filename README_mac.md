@@ -218,6 +218,15 @@ O `kube-prometheus-stack` já instala o Grafana **com o Prometheus pré-configur
 > kubectl wait --namespace ingress-nginx --for=condition=ready pod --selector=app.kubernetes.io/component=controller --timeout=120s
 > ```
 
+> ⚠️ **Mac: ajuste obrigatório antes de aplicar os YAMLs.** O `k8s/02-app.yaml` está configurado para WSL (porta `5000`, Traefik). No Mac você precisa ajustar dois valores:
+> ```bash
+> # 1. Porta do registry: 5000 → 5001 (AirPlay ocupa a 5000 no macOS)
+> sed -i '' 's|localhost:5000/crud-k8s-lab|localhost:5001/crud-k8s-lab|g' k8s/02-app.yaml
+>
+> # 2. Ingress Controller: traefik → nginx (Docker Desktop usa nginx)
+> sed -i '' 's|ingressClassName: traefik|ingressClassName: nginx|g' k8s/02-app.yaml
+> ```
+
 ```bash
 # Cria todos os recursos definidos no arquivo YAML (Deployment + Service do PostgreSQL)
 # apply → cria se não existe, atualiza se já existe
@@ -293,6 +302,9 @@ Cada componente tem um template próprio em `helm/crud-app/templates/` e pode se
 
 ```bash
 # Instalar
+# ⚠️ Mac: antes de instalar, ajuste o values.yaml para porta 5001 e ingressClassName nginx:
+# sed -i '' 's|localhost:5000/crud-k8s-lab|localhost:5001/crud-k8s-lab|g' helm/crud-app/values.yaml
+# sed -i '' 's|className: traefik|className: nginx|g' helm/crud-app/values.yaml
 helm install crud-lab ./helm/crud-app -n crud-lab --create-namespace
 helm list -n crud-lab
 kubectl get all -n crud-lab

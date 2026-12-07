@@ -83,7 +83,7 @@ kind: Ingress
 metadata:
   name: kibana
 spec:
-  ingressClassName: nginx
+  ingressClassName: {{ .Values.ingress.className }}
   rules:
     - host: {{ .Values.efk.ingress.host }}
       http:

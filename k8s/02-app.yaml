@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: app-a
-          image: localhost:5001/crud-k8s-lab:latest
+          image: localhost:5000/crud-k8s-lab:latest
           ports:
             - containerPort: 8080
           env:
@@ -104,7 +104,7 @@ spec:
     spec:
       containers:
         - name: app-b
-          image: localhost:5001/crud-k8s-lab:latest
+          image: localhost:5000/crud-k8s-lab:latest
           ports:
             - containerPort: 8080
           env:
@@ -186,7 +186,7 @@ spec:
     spec:
       containers:
         - name: app-c
-          image: localhost:5001/crud-k8s-lab:latest
+          image: localhost:5000/crud-k8s-lab:latest
           ports:
             - containerPort: 8080
           env:
@@ -266,8 +266,10 @@ kind: Ingress
 metadata:
   name: crud-app
   namespace: crud-lab
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
 spec:
-  ingressClassName: nginx
+  ingressClassName: traefik     # WSL/K3s: traefik | Mac/Docker Desktop: nginx
   rules:
     - host: app-a.local          # Host: app-a.local → Service app-a
       http:

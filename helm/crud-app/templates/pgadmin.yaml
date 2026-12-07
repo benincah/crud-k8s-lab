@@ -41,7 +41,7 @@ kind: Ingress
 metadata:
   name: pgadmin
 spec:
-  ingressClassName: nginx
+  ingressClassName: {{ .Values.ingress.className }}
   rules:
     - host: {{ .Values.pgadmin.ingress.host }}
       http:
