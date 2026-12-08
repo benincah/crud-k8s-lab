@@ -56,7 +56,7 @@ crud-k8s-lab/
 ├── README.md               # 📖 Este arquivo (visão geral)
 ├── README_wsl.md           # 🪟 Guia para Windows 11 + WSL
 ├── README_mac.md           # 🍎 Guia para macOS (Apple Silicon)
-└── README_rancher_elastic.md # 🐄 Stack avançada (Rancher + EFK) para Mac
+└── README_rancher_elastic.md # 🐄 Stack avançada legado (substituído por docs/roteiro-rancher-efk-stack.md)
 ```
 
 ---
@@ -91,6 +91,8 @@ crud-k8s-lab/
 | [`docs/roteiro-lens.md`](docs/roteiro-lens.md) | 🔭 LENS, 🖥️ k9s, GUI para Kubernetes |
 | [`docs/roteiro-postgresql.md`](docs/roteiro-postgresql.md) | 🐘 PostgreSQL, configuração, pgAdmin |
 | [`docs/roteiro-setup_mac.md`](docs/roteiro-setup_mac.md) | 🍎 Setup detalhado do ambiente Mac |
+| [`docs/roteiro-rancher-efk-stack.md`](docs/roteiro-rancher-efk-stack.md) | 🐄 Stack avançada EFK + Rancher (WSL e Mac) |
+| [`docs/roteiro-kubernetes_mac.md`](docs/roteiro-kubernetes_mac.md) | ☸️ Conceitos K8s específicos para Mac (Docker Desktop) |
 
 ---
 
