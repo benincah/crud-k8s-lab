@@ -6,7 +6,7 @@ Guia de instalação e execução para **🍎 macOS ARM64 (Apple Silicon) + 🐳
 >
 > 📖 **Antes de tudo, leia:** [`docs/roteiro-setup_mac.md`](docs/roteiro-setup_mac.md) — explica cada ferramenta instalada e como controlar o que roda no seu Mac.
 >
-> 💡 Para etapas avançadas (🔍 EFK + 🐄 Rancher), veja [`README_rancher_elastic.md`](README_rancher_elastic.md)
+> 💡 Para etapas avançadas (🔍 EFK + 🐄 Rancher), veja [`docs/roteiro-rancher-efk-stack.md`](docs/roteiro-rancher-efk-stack.md)
 
 ---
 

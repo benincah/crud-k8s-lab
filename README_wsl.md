@@ -629,6 +629,7 @@ AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin \
 ## Etapa 10: 🔍 EFK — Centralização de Logs
 
 > 📖 **Leia:** [`docs/roteiro-efk.md`](docs/roteiro-efk.md) — 🔍 Elasticsearch, 🌊 Fluentd, 📈 Kibana
+> e [`docs/roteiro-rancher-efk-stack.md`](docs/roteiro-rancher-efk-stack.md) — referência consolidada EFK + Rancher (WSL e Mac)
 
 ### O que é EFK?
 
@@ -794,6 +795,7 @@ level: "ERROR" AND message: "produto"
 ## Etapa 11: 🐄 Rancher — Gerenciamento ☸️ Kubernetes
 
 > 📖 **Leia:** [`docs/roteiro-rancher.md`](docs/roteiro-rancher.md) — 🐄 Rancher, 🔐 RBAC, 🔒 TLS
+> e [`docs/roteiro-rancher-efk-stack.md`](docs/roteiro-rancher-efk-stack.md) — referência consolidada EFK + Rancher (WSL e Mac)
 
 ### Instalar cert-manager
 

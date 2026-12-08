@@ -67,7 +67,7 @@ crud-k8s-lab/
 |-----------|------|
 | 🪟 Windows 11 + WSL (K3s) | [`README_wsl.md`](README_wsl.md) |
 | 🍎 macOS Apple Silicon (Docker Desktop) | [`README_mac.md`](README_mac.md) |
-| 🐄 Stack avançada — Rancher + EFK (Mac) | [`README_rancher_elastic.md`](README_rancher_elastic.md) |
+| 🐄 Stack avançada — Rancher + EFK (WSL e Mac) | [`docs/roteiro-rancher-efk-stack.md`](docs/roteiro-rancher-efk-stack.md) |
 
 ---
 
