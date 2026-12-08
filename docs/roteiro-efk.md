@@ -2,6 +2,16 @@
 
 ## 1. O que é a stack EFK?
 
+### Origem dos nomes
+
+| Nome | Origem |
+|------|--------|
+| **Fluentd** | "fluid" + "d" (daemon Unix). Sugere fluidez no transporte de dados. O "d" é convenção Unix para processo em background (`sshd`, `httpd`) |
+| **Elasticsearch** | "elastic" + "search". Elastic porque escala horizontalmente de forma elástica. Search porque o core é um motor de busca full-text baseado no Apache Lucene |
+| **Kibana** | Nome inventado pela Elastic, sem significado técnico. Associado ao tema havaiano da empresa — "janela" para visualizar os dados |
+| **EFK** | Sigla das três ferramentas na ordem do fluxo: **E**lasticsearch + **F**luentd + **K**ibana. Existe também o **ELK** (com Logstash no lugar do Fluentd) — o Fluentd é alternativa mais leve e popular no Kubernetes |
+| **stdout** | "standard output" — saída padrão de um processo Unix. No K8s, tudo que a app escreve no stdout é capturado pelo runtime (containerd) e salvo em arquivos de log no nó, de onde o Fluentd coleta |
+
 **Analogia:** Se Prometheus + Grafana é o "painel de instrumentos" (métricas numéricas), EFK é o "gravador de caixa preta" (logs completos de tudo que aconteceu).
 
 | Componente | Papel | Analogia |
