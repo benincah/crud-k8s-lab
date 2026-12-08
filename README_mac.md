@@ -443,7 +443,7 @@ Agora que a app está rodando com o ServiceMonitor ativo, o Grafana pode mostrar
    ```bash
    for i in $(seq 1 10); do curl -s http://app-a.local/api/produtos > /dev/null; done
    ```
-6. Selecione nos dropdowns: **Application** = `crud-k8s-lab`, **Instance** = qualquer IP
+6. Selecione nos dropdowns: **Application** = `crud-lab-app`, **Instance** = qualquer IP
 
 > ⚠️ Alguns painéis (uptime, start time) podem aparecer N/A — é uma limitação conhecida do dashboard 4701 com o Micrometer moderno, não um erro da sua configuração. Métricas de memória, CPU, threads e HTTP requests funcionam normalmente.
 
@@ -453,26 +453,42 @@ Agora que a app está rodando com o ServiceMonitor ativo, o Grafana pode mostrar
 
 > 📖 **Leia:** [`docs/roteiro-seaweedfs.md`](docs/roteiro-seaweedfs.md) — 🪣 Object storage, buckets, upload
 
-### Criar o bucket (necessário apenas na primeira vez)
+### Criar o bucket
 
 ```bash
-kubectl run s3-init -n crud-lab --image=amazon/aws-cli --restart=Never -- \
-  sh -c "aws --endpoint-url http://minio:9000 s3 mb s3://produtos"
+# Instala o aws CLI (se ainda não tiver)
+brew install awscli
 
-sleep 10
-kubectl logs -n crud-lab s3-init
-kubectl delete pod s3-init -n crud-lab
+# Abre um túnel local para o Service minio dentro do cluster
+# Necessário pois a NetworkPolicy bloqueia pods sem a label crud-lab-app
+# O port-forward contorna isso roteando pelo kubectl (que tem acesso direto)
+kubectl port-forward -n crud-lab svc/minio 9000:9000 &
+
+# Cria o bucket "produtos" via aws CLI apontando para localhost:9000
+# AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY → credenciais do SeaweedFS
+# --endpoint-url → aponta para o SeaweedFS via port-forward (não para a AWS real)
+AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin \
+  aws --endpoint-url http://localhost:9000 s3 mb s3://produtos
+# esperado: make_bucket: produtos
+
+# Confirma que o bucket foi criado
+AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin \
+  aws --endpoint-url http://localhost:9000 s3 ls
+# esperado: <data> produtos
 ```
 
 ### Testar upload
 
 ```bash
+# Cria um produto via API para ter um ID válido para associar ao arquivo
 curl -X POST http://app-a.local/api/produtos \
   -H "Content-Type: application/json" \
   -d '{"nome":"Manual","descricao":"PDF do produto","preco":0}'
 
+# Cria um arquivo local de teste para simular o upload
 echo "conteudo de teste" > meu-arquivo.pdf
 
+# Faz upload do arquivo associando ao produto de ID 1
 curl -X POST http://app-a.local/api/produtos/1/upload \
   -F "file=@meu-arquivo.pdf"
 ```
@@ -480,8 +496,11 @@ curl -X POST http://app-a.local/api/produtos/1/upload \
 ### Verificar via AWS CLI
 
 ```bash
-kubectl exec -n crud-lab deploy/app-a -- \
-  sh -c "aws --endpoint-url http://minio:9000 s3 ls s3://produtos/1/"
+# Lista os arquivos do bucket no "diretório" do produto ID 1
+# Usa o port-forward do minio (porta 9000 local → 9000 do Service)
+# Se o port-forward não estiver ativo: kubectl port-forward -n crud-lab svc/minio 9000:9000 &
+AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin \
+  aws --endpoint-url http://localhost:9000 s3 ls s3://produtos/1/
 ```
 
 ---

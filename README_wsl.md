@@ -542,26 +542,25 @@ Agora que a app está rodando com o ServiceMonitor ativo, o Grafana pode mostrar
 ### Criar o bucket
 
 ```bash
-# Cria um pod temporário usando a imagem da AWS CLI para executar um comando S3
-# kubectl run → cria um pod avulso (não gerenciado por Deployment)
-# s3-init → nome do pod
-# --image=amazon/aws-cli → imagem com o cliente AWS CLI instalado
-# --restart=Never → pod não reinicia após terminar (job de uso único)
-# -- sh -c "..." → comando executado dentro do pod ao iniciar
-# AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY → credenciais do SeaweedFS (definidas no ConfigMap)
-# --endpoint-url http://minio:9000 → aponta para o SeaweedFS dentro do cluster via DNS do Service
-# s3 mb s3://produtos → "make bucket" — cria o bucket chamado "produtos"
-kubectl run s3-init -n crud-lab --image=amazon/aws-cli --restart=Never -- \
-  sh -c "AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin aws --endpoint-url http://minio:9000 s3 mb s3://produtos"
+# Instala o aws CLI no WSL (se ainda não tiver)
+sudo apt install awscli -y
 
-# Aguarda o pod terminar de executar o comando
-sleep 10
+# Abre um túnel local para o Service minio dentro do cluster
+# Necessário pois a NetworkPolicy bloqueia pods sem a label crud-lab-app
+# O port-forward contorna isso roteando pelo kubectl (que tem acesso direto)
+kubectl port-forward -n crud-lab svc/minio 9000:9000 &
 
-# Verifica o resultado — deve mostrar: make_bucket: produtos
-kubectl logs -n crud-lab s3-init
+# Cria o bucket "produtos" via aws CLI apontando para localhost:9000
+# AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY → credenciais do SeaweedFS
+# --endpoint-url → aponta para o SeaweedFS via port-forward (não para a AWS real)
+AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin \
+  aws --endpoint-url http://localhost:9000 s3 mb s3://produtos
+# esperado: make_bucket: produtos
 
-# Remove o pod temporário (não é mais necessário)
-kubectl delete pod s3-init -n crud-lab
+# Confirma que o bucket foi criado
+AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin \
+  aws --endpoint-url http://localhost:9000 s3 ls
+# esperado: <data> produtos
 ```
 
 ### Testar upload
@@ -586,12 +585,11 @@ curl -X POST http://app-a.local/api/produtos/1/upload \
 ### Verificar via AWS CLI
 
 ```bash
-# Executa o comando AWS CLI dentro do pod da app para listar o conteúdo do bucket
-# deploy/app-a → alvo é o Deployment (K8s escolhe qual pod usar)
-# -- sh -c "..." → comando executado dentro do pod
-# s3 ls s3://produtos/1/ → lista os arquivos do bucket no "diretório" do produto ID 1
-kubectl exec -n crud-lab deploy/crud-lab-app -- \
-  sh -c "aws --endpoint-url http://minio:9000 s3 ls s3://produtos/1/"
+# Lista os arquivos do bucket no "diretório" do produto ID 1
+# Usa o port-forward do minio (porta 9001 local → 9000 do Service)
+# Se o port-forward não estiver ativo: kubectl port-forward -n crud-lab svc/minio 9001:9000 &
+AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin \
+  aws --endpoint-url http://localhost:9001 s3 ls s3://produtos/1/
 ```
 
 ---
