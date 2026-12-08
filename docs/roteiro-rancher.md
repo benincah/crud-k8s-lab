@@ -69,7 +69,18 @@ kubectl describe secret tls-rancher-ingress -n cattle-system
 
 ### 2.4. cattle-system (namespace do Rancher)
 
-**O que é:** Namespace onde o Rancher Server roda. O nome "cattle" vem da metáfora "pets vs cattle" (animais de estimação vs gado) — em K8s, pods são "gado" (descartáveis, substituíveis).
+**O que é:** Namespace onde o Rancher Server roda.
+
+**Por que "cattle"?** Vem da metáfora clássica de infraestrutura **Pets vs Cattle**:
+
+| | Pets (animais de estimação) | Cattle (gado) |
+|-|------------------------------|---------------|
+| **Servidores** | Nomeados individualmente (`web-server-joao`) | Numerados (`node-001`, `node-002`) |
+| **Quando falha** | Você cuida, recupera manualmente | Você mata e cria outro |
+| **Mentalidade** | Apego — cada um é único | Descartável — são intercambiáveis |
+| **Exemplo** | VM configurada à mão ao longo de anos | Pod K8s recriado automaticamente |
+
+O Rancher foi construído em torno dessa filosofia — gerenciar infraestrutura como **gado**, não como pets. Clusters inteiros são criados, escalados e destruídos de forma automatizada, sem apego a instâncias individuais. Vários recursos internos do Rancher também usam o prefixo `cattle-` por esse motivo.
 
 **O que contém:**
 ```bash

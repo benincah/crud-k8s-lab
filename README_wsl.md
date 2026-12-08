@@ -639,7 +639,12 @@ AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin \
 ### Passo 1: Pull prévio das imagens pesadas
 
 ```bash
+# Baixa a imagem do Elasticsearch (~1GB) diretamente para o cache do Docker
+# Fazer isso antes do helm upgrade evita timeout do kubelet durante o deploy
+# O kubelet tem um tempo limite para puxar imagens — imagens grandes frequentemente falham
 docker pull docker.elastic.co/elasticsearch/elasticsearch:8.13.0
+
+# Mesmo para o Kibana (~1GB)
 docker pull docker.elastic.co/kibana/kibana:8.13.0
 ```
 
@@ -647,41 +652,80 @@ docker pull docker.elastic.co/kibana/kibana:8.13.0
 
 ### Passo 2: Rebuild da app
 
+> 💡 **Por que rebuildar?** A imagem que está rodando no cluster foi gerada na Etapa 3, **antes** do EFK existir. Para o EFK funcionar, a app precisa escrever logs em formato JSON no stdout — isso é controlado pela variável `SPRING_PROFILES_ACTIVE=json` que já está no Helm chart. O problema é que o **pod atual não foi reiniciado** com esse profile ativo desde que o chart foi atualizado. O rebuild garante que a imagem no registry está atualizada e o rollout restart (Passo 4) força os pods a subirem com a configuração correta.
+>
+> Em resumo: sem logs JSON → Fluentd não consegue parsear → Elasticsearch não indexa → Kibana não mostra nada.
+
 ```bash
+# Garante que está na pasta correta do projeto
 cd crud-k8s-lab
+
+# Compila o código Java e gera o .jar em target/
+# -DskipTests → pula os testes para agilizar o build
 mvn clean package -DskipTests
+
+# Constrói a imagem Docker a partir do Dockerfile multi-stage
+# O Dockerfile compila o .jar e monta a imagem final com JRE mínimo
 docker build -t crud-k8s-lab:latest .
+
+# Cria um alias da imagem com o prefixo do registry local
+# O prefixo localhost:5000 indica para onde o docker push vai enviar
 docker tag crud-k8s-lab:latest localhost:5000/crud-k8s-lab:latest
+
+# Envia a imagem para o registry local — a partir daqui o K3s consegue puxá-la
 docker push localhost:5000/crud-k8s-lab:latest
 ```
 
 ### Passo 3: Deploy do EFK
 
 ```bash
+# Aplica as mudanças do chart — neste upgrade o Helm cria os novos recursos:
+# Elasticsearch (banco de logs), Kibana (interface), Fluentd (coletor DaemonSet)
+# Recursos já existentes (app, postgres, minio) são atualizados sem downtime
 helm upgrade crud-lab ./helm/crud-app -n crud-lab
+
+# Acompanha os pods subindo em tempo real
+# -w → watch, atualiza a lista automaticamente
+# Aguarde todos os pods mostrarem STATUS = Running antes de prosseguir
 kubectl get pods -n crud-lab -w
 ```
 
 ### Passo 4: Restart da app
 
 ```bash
-kubectl rollout restart deployment app-a -n crud-lab
-kubectl rollout restart deployment app-b -n crud-lab
-kubectl rollout restart deployment app-c -n crud-lab
-kubectl rollout status deployment app-a -n crud-lab --timeout=60s
+# Força os pods da app a reiniciarem para pegar a nova imagem e o profile JSON
+# rollout restart → cria novos pods com a config atual e termina os antigos gradualmente
+# Sem isso, os pods continuariam rodando com a imagem antiga (K8s não reinicia automaticamente)
+kubectl rollout restart deployment crud-lab-app -n crud-lab
+
+# Aguarda o rollout terminar antes de prosseguir
+# --timeout=60s → falha se demorar mais de 60s (indica problema)
+kubectl rollout status deployment crud-lab-app -n crud-lab --timeout=60s
 ```
 
 ### Passo 5: Recriar Fluentd
 
 ```bash
-kubectl exec -n crud-lab $(kubectl get pod -n crud-lab -l app=fluentd -o name | head -1) -- rm -f /var/log/fluentd-containers.log.pos
+# Remove o arquivo de posição do Fluentd
+# Esse arquivo registra até onde o Fluentd leu cada arquivo de log
+# Se não remover, o Fluentd continua de onde parou — e pode tentar reprocessar
+# logs antigos em formato texto (não JSON) que corrompem o índice do Elasticsearch
+kubectl exec -n crud-lab $(kubectl get pod -n crud-lab -l app=fluentd -o name | head -1) \
+  -- rm -f /var/log/fluentd-containers.log.pos
+
+# Deleta o pod do Fluentd — o DaemonSet recria automaticamente um novo pod limpo
+# O novo pod começa a ler os logs do zero, sem histórico corrompido
 kubectl delete pod -n crud-lab -l app=fluentd
+
+# Aguarda o novo pod do Fluentd subir e começar a coletar
 sleep 15
 ```
 
 ### Passo 6: Configurar hostname
 
 ```bash
+# Adiciona o hostname do Kibana no /etc/hosts do WSL
+# Necessário para que o Ingress do Kibana funcione — sem isso o DNS não resolve kibana.local
 sudo sh -c 'echo "<IP-DO-WSL> kibana.local" >> /etc/hosts'
 # No Windows: adicionar <IP-DO-WSL> kibana.local ao hosts
 ```
@@ -689,31 +733,59 @@ sudo sh -c 'echo "<IP-DO-WSL> kibana.local" >> /etc/hosts'
 ### Passo 7: Gerar logs e verificar
 
 ```bash
+# Gera 10 requisições GET para produzir logs INFO na app
+# Sem tráfego, não há logs — o Kibana ficaria vazio
 for i in $(seq 1 10); do curl -s http://app-a.local/api/produtos > /dev/null; done
+
+# Gera um log de criação (POST) para ter variedade nos logs
 curl -X POST http://app-a.local/api/produtos \
   -H "Content-Type: application/json" \
   -d '{"nome":"Teste EFK","descricao":"Log test","preco":10}'
 
+# Aguarda o Fluentd coletar e enviar os logs para o Elasticsearch (~10s de latência)
 sleep 10
+
+# Verifica se o Elasticsearch criou o índice com os logs
+# Deve mostrar uma linha com "crud-app-logs-YYYY.MM.DD" e docs.count > 0
 kubectl exec -n crud-lab deploy/elasticsearch -- curl -s http://localhost:9200/_cat/indices
+
+# Verifica os últimos logs do Fluentd para confirmar que está enviando sem erros
+# Erros comuns: "pattern not matched" (parser errado) ou "400 Rejected" (índice corrompido)
 kubectl logs -n crud-lab -l app=fluentd --tail=5
 ```
 
 ### Passo 8: Acessar Kibana
 
-1. Acesse http://kibana.local
+> ⚠️ Se não tiver `kibana.local` no hosts do Windows, use port-forward:
+> ```bash
+> # Tenta a porta padrão primeiro
+> kubectl port-forward -n crud-lab svc/kibana 5601:5601 &
+> # Se a porta 5601 já estiver em uso ("address already in use"), use alternativa:
+> kubectl port-forward -n crud-lab svc/kibana 5602:5601 &
+> ```
+> Acesse http://localhost:5601 ou http://localhost:5602
+
+1. Acesse http://kibana.local (ou http://localhost:5601 / http://localhost:5602 via port-forward)
 2. **Management > Stack Management > Kibana > Data Views**
 3. **Create data view**
 4. Name: `crud-app-logs`, Index pattern: `crud-app-logs-*`, Timestamp: `@timestamp`
+   > O `*` no padrão cobre todos os índices diários (`crud-app-logs-2026.12.08`, etc.)
 5. **Save data view to Kibana**
-6. **Discover** → selecione `crud-app-logs` → logs aparecem em tempo real
+6. **Menu (≡) > Analytics > Discover** → selecione `crud-app-logs` → logs aparecem em tempo real
 
 ### Consultas KQL úteis
 
 ```
+# Filtrar apenas logs de nível INFO
 level: "INFO"
+
+# Ver apenas logs do controller de produtos
 logger_name: "com.lab.crud.controller.ProdutoController"
+
+# Busca por texto livre na mensagem
 message: "produto"
+
+# Combinar filtros — erros no controller de produtos
 level: "ERROR" AND message: "produto"
 ```
 
@@ -726,17 +798,44 @@ level: "ERROR" AND message: "produto"
 ### Instalar cert-manager
 
 ```bash
+# Instala o cert-manager diretamente do repositório oficial
+# O cert-manager é um controlador K8s que gerencia certificados TLS automaticamente
+# O Rancher depende dele para gerar seu próprio certificado autoassinado na inicialização
+# -f → aplica o manifesto a partir de uma URL (não precisa baixar o arquivo)
 kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.14.5/cert-manager.yaml
+
+# Aguarda todos os pods do cert-manager ficarem prontos antes de prosseguir
+# --for=condition=ready → condição que deve ser atingida
+# -l app.kubernetes.io/instance=cert-manager → filtra pelos pods do cert-manager
+# -n cert-manager → namespace onde foi instalado
+# --timeout=120s → falha se demorar mais de 2 minutos
 kubectl wait --for=condition=ready pod -l app.kubernetes.io/instance=cert-manager -n cert-manager --timeout=120s
+
+# Confirma que os 3 pods do cert-manager estão Running:
+# cert-manager (controlador principal)
+# cert-manager-cainjector (injeta CAs em webhooks)
+# cert-manager-webhook (valida recursos de certificado)
 kubectl get pods -n cert-manager
 ```
 
 ### Instalar Rancher
 
 ```bash
+# Registra o repositório Helm oficial do Rancher (canal stable = versões testadas)
 helm repo add rancher-stable https://releases.rancher.com/server-charts/stable
+
+# Atualiza o índice de charts disponíveis no repositório
 helm repo update
 
+# Instala o Rancher no cluster
+# "rancher" → nome da release Helm
+# rancher-stable/rancher → chart a instalar
+# -n cattle-system → namespace padrão do Rancher (convenção do projeto)
+# --create-namespace → cria o namespace cattle-system se não existir
+# --set hostname=rancher.local → hostname pelo qual o Rancher será acessado via Ingress
+# --set bootstrapPassword=admin → senha inicial para o primeiro acesso (será trocada no login)
+# --set ingress.ingressClassName=traefik → usa o Traefik como Ingress Controller (padrão do K3s)
+# --set replicas=1 → sobe apenas 1 réplica (suficiente para lab; produção usa 3)
 helm install rancher rancher-stable/rancher \
   -n cattle-system --create-namespace \
   --set hostname=rancher.local \
@@ -744,6 +843,9 @@ helm install rancher rancher-stable/rancher \
   --set ingress.ingressClassName=traefik \
   --set replicas=1
 
+# Acompanha os pods do Rancher subindo em tempo real
+# O Rancher demora ~2-3 minutos para inicializar completamente
+# Aguarde STATUS = Running antes de tentar acessar
 kubectl get pods -n cattle-system -w
 ```
 
@@ -758,9 +860,18 @@ sudo sh -c 'echo "<IP-DO-WSL> rancher.local" >> /etc/hosts'
 
 ### Primeiro acesso
 
-1. Acesse https://rancher.local (aceite o certificado autoassinado)
+> ⚠️ Se não tiver `rancher.local` no hosts do Windows, use port-forward:
+> ```bash
+> # O Rancher usa HTTPS na porta 443 internamente
+> kubectl port-forward -n cattle-system svc/rancher 8443:443 &
+> # Se a porta 8443 já estiver em uso, use alternativa:
+> kubectl port-forward -n cattle-system svc/rancher 8444:443 &
+> ```
+> Acesse https://localhost:8443 (ou https://localhost:8444) — aceite o certificado autoassinado
+
+1. Acesse https://rancher.local (ou https://localhost:8443 via port-forward) — aceite o certificado autoassinado
 2. Password de bootstrap: `admin`
-3. Defina nova senha
+3. Defina nova senha: `adminadminadmin`
 4. Aceite a URL do server
 
 ### Explorar o Rancher
@@ -849,13 +960,27 @@ helm upgrade crud-lab ./helm/crud-app -n crud-lab
 
 ## Resumo dos serviços
 
-| Serviço | URL | Credenciais | Protocolo |
-|---------|-----|-------------|-----------|
-| App-A (API) | http://app-a.local/api/produtos | - | HTTP |
-| App-B (API) | http://app-b.local/api/produtos | - | HTTP |
-| App-C (API) | http://app-c.local/api/produtos | - | HTTP |
-| pgAdmin | http://pgadmin.local | admin@admin.com / admin | HTTP |
-| SeaweedFS (S3) | http://minio-console.local | minioadmin / minioadmin | HTTP |
-| Kibana (logs) | http://kibana.local | - | HTTP |
-| Grafana (métricas) | http://localhost:3000 (port-forward) | admin / admin | HTTP |
-| Rancher | https://rancher.local | admin / (sua senha) | HTTPS |
+> 💡 Acesso via Ingress funciona apenas do WSL. Para acessar pelo browser do Windows, use os comandos de port-forward abaixo.
+
+### Port-forwards (Windows)
+
+```bash
+kubectl port-forward -n crud-lab svc/pgadmin 5050:5050 &
+kubectl port-forward -n crud-lab svc/minio 9001:9000 &
+kubectl port-forward -n crud-lab svc/kibana 5602:5601 &
+kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80 &
+kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 9090:9090 &
+kubectl port-forward -n cattle-system svc/rancher 8443:443 &
+```
+
+| Serviço | URL via Ingress (WSL) | URL via Port-forward (Windows) | Credenciais | Protocolo |
+|---------|---------------------|-------------------------------|-------------|-----------|
+| App-A (API) | http://app-a.local/api/produtos | - | - | HTTP |
+| App-B (API) | http://app-b.local/api/produtos | - | - | HTTP |
+| App-C (API) | http://app-c.local/api/produtos | - | - | HTTP |
+| pgAdmin | http://pgadmin.local | http://localhost:5050 | admin@admin.com / admin | HTTP |
+| SeaweedFS (S3) | http://minio-console.local | http://localhost:9001 | minioadmin / minioadmin | HTTP |
+| Kibana (logs) | http://kibana.local | http://localhost:5602 | - | HTTP |
+| Grafana (métricas) | - | http://localhost:3000 | admin / admin | HTTP |
+| Prometheus | - | http://localhost:9090 | - | HTTP |
+| Rancher | https://rancher.local | https://localhost:8443 | admin / adminadminadmin | HTTPS |
